@@ -3,3 +3,6 @@
 public/favicon.svg text eol=lf
 public/og.svg text eol=lf
 public/site.webmanifest text eol=lf
+# The git hooks are shell scripts, and pre-push-hook.test.mjs reads one line by line: LF on every checkout, for the same reason.
+.husky/pre-commit text eol=lf
+.husky/pre-push text eol=lf

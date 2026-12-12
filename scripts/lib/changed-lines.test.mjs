@@ -402,9 +402,11 @@ describe('changedRanges: on what git writes', () => {
     const r = repo()
     try {
       const lines = (n, word = 'line') => Array.from({ length: n }, (_, i) => `${word} ${i + 1}\n`).join('')
+      // Windows allows no quote mark and no tab in a file name, so there these two are left out: the names git has to quote
+      // are still read from written diffs by the tests above, on every system.
+      const odd = process.platform === 'win32' ? [] : ['qu"ote.js', 'tab\tx.js']
       r.write('sp ace.js', 'a\nb\nc\n')
-      r.write('qu"ote.js', 'q\n')
-      r.write('tab\tx.js', 'n\n')
+      for (const path of odd) r.write(path, 'q\n')
       r.write('café.js', 'e\n')
       r.write('gone.js', 'del\nme\n')
       r.write('crlf.js', 'x\r\ny\r\n')
@@ -416,8 +418,7 @@ describe('changedRanges: on what git writes', () => {
       r.write('sp ace.js', 'a\nB\nc\nd')
       r.git('mv', 'ren.js', 'ren2.js')
       r.write('ren2.js', lines(8).replace('line 3\n', 'LINE 3\n'))
-      r.write('qu"ote.js', 'Q\n')
-      r.write('tab\tx.js', 'N\n')
+      for (const path of odd) r.write(path, 'Q\n')
       r.git('rm', '-q', 'gone.js')
       r.write('new.js', 'new\nfile\n')
       r.write('café.js', 'E\n')
@@ -428,17 +429,16 @@ describe('changedRanges: on what git writes', () => {
       // Settings a maintainer may have, each of which changes what plain `git diff` writes.
       const hostile = ['diff.noprefix=true', 'diff.mnemonicPrefix=true', 'color.ui=always', 'color.diff=always', 'diff.renames=false', 'core.quotePath=true', 'diff.context=5', 'diff.suppressBlankEmpty=true']
       const diff = r.git(...hostile.flatMap((setting) => ['-c', setting]), ...diffArgs(base, 'HEAD'))
-      const all = ['sp ace.js', 'qu"ote.js', 'tab\tx.js', 'café.js', 'gone.js', 'crlf.js', 'ren.js', 'ren2.js', 'new.js', 'src/deep.js']
+      const all = ['sp ace.js', ...odd, 'café.js', 'gone.js', 'crlf.js', 'ren.js', 'ren2.js', 'new.js', 'src/deep.js']
       expect(changedRanges(diff, all)).toEqual(
         new Map([
           ['café.js', [[1, 1]]],
           ['crlf.js', [[2, 3]]],
           ['new.js', [[1, 2]]],
-          ['qu"ote.js', [[1, 1]]],
           ['ren2.js', [[3, 3]]],
           ['sp ace.js', [[2, 2], [4, 4]]],
           ['src/deep.js', [[7, 8]]],
-          ['tab\tx.js', [[1, 1]]],
+          ...odd.map((path) => [path, [[1, 1]]]),
         ]),
       )
     } finally {

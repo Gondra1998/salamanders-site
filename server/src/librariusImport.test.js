@@ -2409,7 +2409,9 @@ function gateActive(w) {
   }
   return gates
 }
-const settle = () => new Promise((r) => setTimeout(r, 0))
+// One turn of the event loop. setImmediate, not a zero timer: Windows rounds a timer up to its clock tick, and the thousands of
+// turns the property tests below take then run past the test's time limit.
+const settle = () => new Promise((r) => setImmediate(r))
 const passes = (w) => w.discord.calls.filter((c) => c[0] === 'activeThreads').length
 
 describe('overlap', () => {

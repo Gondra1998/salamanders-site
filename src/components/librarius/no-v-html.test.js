@@ -29,7 +29,8 @@ afterEach(() => scratch && rmSync(scratch, { recursive: true, force: true }))
 
 describe('no raw markup in the Librarius', () => {
   it('finds nothing in the area', () => {
-    const files = SCANNED.flatMap((p) => sourceFilesUnder(join(SRC, p)))
+    // Forward slashes on every system: Windows joins a path with backslashes, and the names below are written with slashes.
+    const files = SCANNED.flatMap((p) => sourceFilesUnder(join(SRC, p))).map((f) => f.replaceAll('\\', '/'))
     expect(files.length).toBeGreaterThanOrEqual(9) // it is looking at real files: the components, the lib and the store
     expect(files.some((f) => f.endsWith('PostPage.vue'))).toBe(true)
     expect(files.some((f) => f.endsWith('TopicList.vue'))).toBe(true)

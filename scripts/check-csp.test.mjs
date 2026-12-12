@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { checkCsp, main } from './check-csp.mjs'
 import { buildCsp, inlineScriptHashes } from './csp.mjs'
 
@@ -885,7 +885,8 @@ describe('check-csp.mjs run as a script', () => {
 
   it('does nothing when it is only imported by something else', async () => {
     const importer = join(dir, 'importer.mjs')
-    await writeFile(importer, `import { main } from ${JSON.stringify(SCRIPT)}\nconsole.log(typeof main)\n`)
+    // By its file URL: Node takes no bare Windows path (C:\...) as something to import.
+    await writeFile(importer, `import { main } from ${JSON.stringify(pathToFileURL(SCRIPT).href)}\nconsole.log(typeof main)\n`)
     const result = spawnSync(process.execPath, [importer, dir], { encoding: 'utf8' })
     expect(result.status).toBe(0)
     expect(result.stdout).toBe('function\n')

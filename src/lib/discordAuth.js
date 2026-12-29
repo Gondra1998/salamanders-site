@@ -86,10 +86,17 @@ export function beginSignIn(options) {
 export function currentMember() {
   const raw = readStored()
   if (!raw) return null
-  const { id, username, isMember, checkedAt, librarius } = raw
+  const { id, username, isMember, checkedAt, librarius, premiumType } = raw
   // Whether the server let this person read the Librarius when it last was asked. A record from before the Librarius, or
   // anything but a plain `true`, says no.
-  return { id, username, isMember, checkedAt, librarius: librarius === true }
+  return {
+    id,
+    username,
+    isMember,
+    checkedAt,
+    librarius: librarius === true,
+    premiumType: Number.isInteger(premiumType) ? premiumType : null,
+  }
 }
 
 /**
@@ -207,6 +214,8 @@ export async function finishSignIn() {
         username: user.username,
         isMember,
         librarius,
+        // 2 = Nitro (4,000-character messages); 0 none, 1 Classic, 3 Basic. The Docket sizes its posts by it.
+        premiumType: Number.isInteger(user.premium_type) ? user.premium_type : null,
         checkedAt: Date.now(),
         accessToken: token,
         // Discord always sends expires_in on an implicit-grant callback; the

@@ -90,7 +90,7 @@ describe('currentMember', () => {
       }),
     )
     const member = currentMember()
-    expect(member).toEqual({ id: '1', username: 'bob', isMember: true, checkedAt: 1, librarius: false })
+    expect(member).toEqual({ id: '1', username: 'bob', isMember: true, checkedAt: 1, librarius: false, premiumType: null })
     expect(member).not.toHaveProperty('accessToken')
     expect(member).not.toHaveProperty('expiresAt')
   })
@@ -317,7 +317,16 @@ describe('scrubCallbackHash + finishSignIn', () => {
     await beginFinish('tok-2')
 
     expect(stored().isMember).toBe(true)
-    expect(currentMember()).toMatchObject({ id: A_MEMBER_ID, username: 'salamander', isMember: true })
+    expect(currentMember()).toMatchObject({ id: A_MEMBER_ID, username: 'salamander', isMember: true, premiumType: null })
+  })
+
+  it('keeps the Nitro type Discord names, for the Docket', async () => {
+    stubServer({
+      user: { id: A_MEMBER_ID, username: 'salamander', premium_type: 2 },
+      membership: () => Promise.resolve(answer({ member: true })),
+    })
+    await beginFinish('tok-2')
+    expect(currentMember().premiumType).toBe(2)
   })
 
   it('false when the server says not a member', async () => {

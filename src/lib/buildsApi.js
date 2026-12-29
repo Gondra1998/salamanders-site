@@ -8,10 +8,12 @@
 export const API_BASE = import.meta.env.VITE_BUILDS_API_URL || 'http://localhost:8787'
 
 class BuildsApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, body = null) {
     super(message)
     this.name = 'BuildsApiError'
     this.status = status
+    // The answer's JSON, for a refusal that carries data (the Docket's 409 sends the stored record).
+    this.body = body
   }
 }
 
@@ -30,7 +32,7 @@ export async function request(path, { method = 'GET', token, body, cache } = {})
 
   if (!res.ok) {
     const parsed = await res.json().catch(() => null)
-    throw new BuildsApiError(parsed?.error || `Request failed (${res.status})`, res.status)
+    throw new BuildsApiError(parsed?.error || `Request failed (${res.status})`, res.status, parsed)
   }
   if (res.status === 204) return null
   return res.json()
@@ -63,5 +65,12 @@ export const getCompanyNotables = async (token) => {
   const companies = (await request('/company-notables', { token, cache: 'no-store' }))?.companies
   return companies !== null && typeof companies === 'object' && !Array.isArray(companies) ? companies : {}
 }
+
+// The Personal Docket (server/src/docketHandler.js): the member's own record and the emoji and links it needs.
+export const getDocketRecord = (token) => request('/docket/record', { token, cache: 'no-store' })
+export const putDocketRecord = (token, record, version) => request('/docket/record', { method: 'PUT', token, body: { record, version } })
+export const getDocketReference = (token) => request('/docket/reference', { token, cache: 'no-store' })
+// Earned by: every Legion member holding a card's Discord role, with those card keys.
+export const getDocketEarned = (token) => request('/docket/earned', { token, cache: 'no-store' })
 
 export { BuildsApiError }

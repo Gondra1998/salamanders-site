@@ -16,7 +16,7 @@ vi.mock('../lib/discordAuth', async (real) => ({ ...(await real()), getAccessTok
 import { getDocketRecord, putDocketRecord } from '../lib/buildsApi'
 import { CATS, FOE, MISSIONS } from '../lib/docket/catalogue'
 import { missingLinks } from '../lib/docket/next'
-import { ALL, BY } from '../lib/docket/rules'
+import { ALL, BY, msOf } from '../lib/docket/rules'
 import { useArchive } from '../stores/archive'
 import { useAuth } from '../stores/auth'
 import { SAVE_DELAY_MS, useDocket } from '../stores/docket'
@@ -211,6 +211,14 @@ describe('from the Overview to the field', () => {
     await flushPromises()
     await follow('numquam')
     expect([here(), document.activeElement.tagName, document.activeElement.value]).toEqual(['l-2', 'INPUT', 'pending'])
+  })
+
+  // Codex 15 (2026-12-29): a report in doubt links to its field (#card.field)
+  it('opens the field a link names after its card', async () => {
+    const i = msOf(BY.irae)[1]
+    await page({ irae: { l: { [i]: LINK + '1' } } }, '#irae.l-' + i)
+    expect(w.find('#card-irae').classes()).toContain('is-unfolded')
+    expect(here()).toBe('l-' + i)
   })
 
   it('opens Company Dragonguard for its trackers, from a link too', async () => {

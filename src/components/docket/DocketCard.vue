@@ -94,6 +94,14 @@ function opsOf(x) {
   return {
     ...c,
     list: c.list.map((o) => ({ ...o, card: BY[o.k].n, day: o.at ? new Date(o.at).toLocaleDateString('en-GB', DAY) : '' })),
+    // a report linked to different operations: each place it stands, a link to its card (and field) to settle it (Codex 15)
+    doubt: c.doubt.map((at) =>
+      at.map((p) => ({
+        ...p,
+        href: '#' + p.k + (p.at ? '.' + p.at : ''),
+        label: [BY[p.k].n, p.run && `Run ${p.run}`, p.cls, p.op].filter(Boolean).join(' · '),
+      })),
+    ),
     by: by.join(' · '),
     met: !c.undated && c.n >= c.need, // as refOk
     sinceName: since && !/^\d{4}-/.test(since) ? BY[since].n : '',
@@ -2132,6 +2140,18 @@ const copyRuns = () =>
                             </li>
                           </ul>
                         </details>
+                        <details v-if="q.ops?.doubt.length" :key="k + '-doubt'" class="dk-more dk-ops dk-doubt">
+                          <summary>{{ q.ops.doubt.length }} {{ q.ops.doubt.length === 1 ? 'report needs' : 'reports need' }} your attention</summary>
+                          <span class="dk-ops-how"
+                            >{{ q.ops.doubt.length === 1 ? 'This report is' : 'These reports are' }} linked to different operations and left out of this count
+                            until only one keeps it.</span
+                          >
+                          <ul v-for="(at, j) in q.ops.doubt" :key="j" class="dk-ops-list">
+                            <li v-for="p in at" :key="p.label">
+                              <a class="dk-link" :href="p.href">{{ p.label }}</a>
+                            </li>
+                          </ul>
+                        </details>
                       </span>
                       <!-- a link pasted before the row asked for a screenshot stays to be seen -->
                       <span v-else-if="q.proof && (q.fixed || !q.link || q.tick)" class="dk-auto">Attach a screenshot when posting</span>
@@ -3554,6 +3574,12 @@ button.dk-open::after {
   padding: 0;
   overflow-y: auto;
   list-style: none;
+}
+.dk-doubt > summary {
+  color: var(--color-ember);
+}
+.dk-doubt .dk-ops-list + .dk-ops-list {
+  margin-top: 0.4rem;
 }
 .dk-ops-list li {
   display: flex;

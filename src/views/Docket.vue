@@ -327,10 +327,14 @@ function mark(el) {
   el.classList.add('dk-here')
   el.addEventListener('blur', () => el.classList.remove('dk-here'), { once: true })
 }
-// A link in a post names its card in the hash (#rkScout); gotoCard's change of tab clears it, so the link works again.
+// A link in a post names its card in the hash (#rkScout), maybe a field after a dot (#irae.l-3: a report in doubt, Codex 15);
+// gotoCard's change of tab clears it, so the link works again.
 watch(
   () => docket.status === 'ready' && route.hash.slice(1),
-  (k) => Object.hasOwn(CAT_OF, k) && gotoCard(k),
+  (h) => {
+    const [k, at] = (h || '').split('.')
+    if (Object.hasOwn(CAT_OF, k)) gotoCard(k, at)
+  },
   { immediate: true, flush: 'post' },
 )
 

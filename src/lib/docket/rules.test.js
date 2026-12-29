@@ -543,7 +543,8 @@ describe('the operations a Discord count row finds on the cards (opsCount)', () 
     // a link to another channel, or the same report written another way, adds none
     const more = createRules({
       rkBattleBrother: { on: true, date: '2026-04-01' },
-      irae: { l: { [op('Reliquary')]: a, [op('Inferno')]: a.replace(OPS_REPORTS, '900000000000000002') } },
+      irae: { l: { [op('Reliquary')]: a } },
+      domLegionarii: { l: { [op('Reliquary')]: a.replace(OPS_REPORTS, '900000000000000002') } }, // on two operations it would be a twin (Codex 16)
       numquam: { l: { [op('Reliquary')]: a.replace('https://discord.com', 'https://canary.discord.com') + '/' } },
     })
     expect(more.opsCount(lex).n).toBe(1)

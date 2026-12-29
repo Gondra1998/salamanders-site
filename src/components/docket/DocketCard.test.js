@@ -88,6 +88,22 @@ it('shows beside a Discord count row what the report links on the cards make of 
   expect(met.find('.dk-ops').element.parentElement.querySelector('b').textContent).toBe('Automatic')
 })
 
+// Codex 15 (2026-12-29): a report in doubt counts nowhere, and the count row says so and leads to each place it stands
+it('names under a count row a report linked to different operations, with a link to each place', () => {
+  const U = 'https://discord.com/channels/900000000000000001/1322056090468356099/900000000000000070'
+  const at = (name) => MISSIONS.findIndex(([m]) => m === name)
+  const run = { id: 'r', t: '', d: '', u: '', m: {}, l: { [at('Inferno')]: U } }
+  docket.record = { irae: { l: { [at('Reliquary')]: U } }, numquam: { runs: [run] } }
+  const hint = card('rkLexicanium', true).find('.dk-doubt')
+  expect(hint.find('summary').text()).toBe('1 report needs your attention')
+  expect(hint.findAll('a').map((a) => [a.text(), a.attributes('href')])).toEqual([
+    ['Irae Draconis · Reliquary', '#irae.l-' + at('Reliquary')],
+    ['Numquam Amicus · Run 1 · Inferno', '#numquam'],
+  ])
+  docket.record = { irae: { l: { [at('Reliquary')]: U } } }
+  expect(card('rkLexicanium', true).find('.dk-doubt').exists()).toBe(false)
+})
+
 // The route (user, 2026-12-22): every requirement a station on one line that ends at Write. The station next carries
 // an ember ring: the operations until enough are ticked, then the first row not met.
 it('marks the station that is next on the route, and ends it at Write', async () => {

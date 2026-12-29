@@ -529,38 +529,47 @@ export function createRules(record, { now = Date.now, find } = {}) {
     for (const a of ALL) {
       if (!a.ms) continue
       const s = S(a.k)
-      for (const l of [s.l, ...(s.runs || []).map((r) => r.l)]) if (l) lists.push([a, l])
+      lists.push([a, s.l, {}])
+      ;(s.runs || []).forEach((r, j) => lists.push([a, r.l, { run: j + 1 }]))
     }
     // A message's operation, whatever order the lists are read in (Codex 09, 12-14, 2026-12-29): within one list the first in the
-    // card's order, as the card and the post take it (opTwins); linked to different operations in different lists (a run, a class,
-    // another card) it is in doubt and counts nowhere until settled, so saving a run or picking a class changes nothing.
-    // An operation the card does not list is not shown on it; a place is written one way only (l[m] reads "1", not "01": Codex 16).
+    // card's order, as the card and the post take it (opTwins: any whole link, whatever its channel, Codex 16); linked to different
+    // operations in different lists (a run, a class, another card) it is in doubt and counts nowhere until settled, so saving a run
+    // or picking a class changes nothing. An operation the card does not list is not on it (l[m] reads "1", not "01": Codex 16).
     const opOf = new Map()
-    const placed = lists.flatMap(([a, l]) => {
+    const placed = lists.flatMap(([a, l, where]) => {
       const seen = new Set()
       return msOf(a).flatMap((m) => {
-        const rep = reportOf(l[m])
-        if (!rep || seen.has(rep.id)) return []
-        seen.add(rep.id)
-        opOf.set(rep.id, opOf.has(rep.id) && opOf.get(rep.id) !== m ? null : m)
-        return [{ a, m, rep, u: l[m].trim() }]
+        if (!isLink(l?.[m])) return []
+        const id = postId(l[m])
+        if (seen.has(id)) return []
+        seen.add(id)
+        opOf.set(id, opOf.has(id) && opOf.get(id) !== m ? null : m)
+        return [{ a, m, id, where, u: l[m].trim(), rep: reportOf(l[m]) }]
       })
     })
     const found = new Map()
+    const doubt = new Set()
     let unknown = 0
-    for (const { a, m, rep, u } of placed) {
-      if (opOf.get(rep.id) !== m) continue
+    for (const { a, m, id, u, rep } of placed) {
+      if (!rep) continue // only a message in the operations-reports channel counts
       if (want.foe && FOE[MISSIONS[m][0]] !== want.foe) continue
       if (want.dif && !(a.k in DIF_OF)) {
-        unknown++ // the row asks a difficulty the card does not name
+        if (opOf.get(id) !== null) unknown++ // the row asks a difficulty the card does not name
         continue
       }
       if (want.dif && DIF_OF[a.k] < DIFS.indexOf(want.dif)) continue
       if (from !== null && rep.at < from) continue
-      if (!found.has(rep.id)) found.set(rep.id, { u, op: MISSIONS[m][0], k: a.k, at: rep.at })
+      if (opOf.get(id) === null) doubt.add(id)
+      else if (!found.has(id)) found.set(id, { u, op: MISSIONS[m][0], k: a.k, at: rep.at })
     }
     const list = [...found.values()].sort((p, q) => q.at - p.at)
-    return { n: list.length, need: want.n, list, unknown, undated: !!want.since && !since }
+    // a report in doubt that this row would count: every place it stands, to settle it there (Codex 15); the field where it is the
+    // card's own list (l-m), else the card (a saved run, a class filed away)
+    const inDoubt = [...doubt].map((id) =>
+      placed.filter((p) => p.id === id).map(({ a, m, where }) => ({ k: a.k, op: MISSIONS[m][0], ...where, at: where.run || where.cls ? '' : 'l-' + m })),
+    )
+    return { n: list.length, need: want.n, list, unknown, undated: !!want.since && !since, doubt: inDoubt }
   }
 
   return { S, done, supBy, passedBy, standsFor, heldFor, dmFirst, refOk, autoOn, rOn, rCnt, rAll, prog, status, topRank, ageDays, opsCount }

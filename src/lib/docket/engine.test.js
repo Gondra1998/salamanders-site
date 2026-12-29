@@ -147,6 +147,24 @@ describe('docket engine', () => {
     expect(n(before).every((v) => v === 0)).toBe(true)
   })
 
+  // Codex 15, 16 (2026-12-29)
+  it('names a report in doubt where it stands, and takes a twin as the card does whatever channel its first link is in', () => {
+    const id = '900000000000000060'
+    const U = 'https://discord.com/channels/900000000000000001/1322056090468356099/' + id
+    const at = (name) => MISSIONS.findIndex(([n]) => n === name)
+    const [tyr, chaos] = [at('Inferno'), at('Reliquary')]
+    const x = ALL.flatMap((a) => (a.req || []).filter((q) => q.opsBy?.foe === 'Chaos'))[0]
+    const run = { id: 'r', t: '', d: '', u: '', m: {}, l: { [tyr]: U } }
+    const c = createRules({ irae: { l: { [chaos]: U } }, numquam: { runs: [run] } }).opsCount(x)
+    expect([c.n, c.doubt]).toEqual([0, [[{ k: 'irae', op: 'Reliquary', at: 'l-' + chaos }, { k: 'numquam', op: 'Inferno', run: 1, at: '' }]]])
+    // a report linked to one operation only is in doubt nowhere
+    expect(createRules({ irae: { l: { [chaos]: U } } }).opsCount(x).doubt).toEqual([])
+    // the first link in another channel: the card's twin is the second, so the count takes neither (16)
+    const wrong = U.replace('1322056090468356099', '900000000000000002')
+    const card = { m: { [tyr]: true, [chaos]: true }, l: { [tyr]: wrong, [chaos]: U } }
+    expect([[...opTwins(BY.irae, card)], createRules({ irae: card }).opsCount(x).n]).toEqual([[[chaos, tyr]], 0])
+  })
+
   it('asks Vigilia Mortis for any five Oaths', () => {
     const oaths = BY.vigilia.req.at(-1)
     const four = Object.fromEntries(oaths.a.slice(1).map((k) => [k, { on: true }]))

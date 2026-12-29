@@ -136,6 +136,7 @@ export default defineComponent({
     }
     function anchor(r, children) {
       if (r.kind === 'route') return h(RouterLink, { to: r.to, class: 'md-link' }, () => children)
+      if (r.kind === 'jump') return h('a', { href: '#', class: 'md-link', onClick: r.onClick }, children)
       if (r.kind === 'external') return h('a', { href: r.href, class: 'md-link md-ext', target: '_blank', rel: 'noopener noreferrer' }, children)
       return h('span', { class: 'md-unlinked' }, children)
     }

@@ -99,7 +99,7 @@ function opsOf(x) {
       at.map((p) => ({
         ...p,
         href: '#' + p.k + (p.at ? '.' + p.at : ''),
-        label: [BY[p.k].n, p.run && `Run ${p.run}`, p.cls, p.op].filter(Boolean).join(' · '),
+        label: [BY[p.k].n, p.run && `Run ${p.run}`, 'cls' in p && (p.cls || 'Mixed classes'), p.op].filter(Boolean).join(' · '),
       })),
     ),
     by: by.join(' · '),
@@ -2143,8 +2143,9 @@ const copyRuns = () =>
                         <details v-if="q.ops?.doubt.length" :key="k + '-doubt'" class="dk-more dk-ops dk-doubt">
                           <summary>{{ q.ops.doubt.length }} {{ q.ops.doubt.length === 1 ? 'report needs' : 'reports need' }} your attention</summary>
                           <span class="dk-ops-how"
-                            >{{ q.ops.doubt.length === 1 ? 'This report is' : 'These reports are' }} linked to different operations and left out of this count
-                            until only one keeps it.</span
+                            >{{ q.ops.doubt.length === 1 ? 'This report is' : 'These reports are' }} linked to different operations.
+                            {{ q.ops.doubt.length === 1 ? 'It' : 'They' }} won't count towards your progress until the conflict is resolved. Select an entry
+                            below to review it.</span
                           >
                           <ul v-for="(at, j) in q.ops.doubt" :key="j" class="dk-ops-list">
                             <li v-for="p in at" :key="p.label">

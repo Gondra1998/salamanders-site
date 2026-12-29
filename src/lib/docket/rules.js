@@ -530,6 +530,8 @@ export function createRules(record, { now = Date.now, find } = {}) {
       if (!a.ms) continue
       const s = S(a.k)
       lists.push([a, s.l, {}])
+      // the classes filed away on the card (byCls, '' for Mixed classes) count too: the class shown is only the one being run (Codex 18)
+      for (const [cls, b] of Object.entries(s.byCls || {})) lists.push([a, b?.l, { cls }])
       ;(s.runs || []).forEach((r, j) => lists.push([a, r.l, { run: j + 1 }]))
     }
     // A message's operation, whatever order the lists are read in (Codex 09, 12-14, 2026-12-29): within one list the first in the
@@ -565,9 +567,9 @@ export function createRules(record, { now = Date.now, find } = {}) {
     }
     const list = [...found.values()].sort((p, q) => q.at - p.at)
     // a report in doubt that this row would count: every place it stands, to settle it there (Codex 15); the field where it is the
-    // card's own list (l-m), else the card (a saved run, a class filed away)
+    // card's own list (l-m), else the card (a saved run, a class filed away, Mixed classes too: Codex 17)
     const inDoubt = [...doubt].map((id) =>
-      placed.filter((p) => p.id === id).map(({ a, m, where }) => ({ k: a.k, op: MISSIONS[m][0], ...where, at: where.run || where.cls ? '' : 'l-' + m })),
+      placed.filter((p) => p.id === id).map(({ a, m, where }) => ({ k: a.k, op: MISSIONS[m][0], ...where, at: where.run || 'cls' in where ? '' : 'l-' + m })),
     )
     return { n: list.length, need: want.n, list, unknown, undated: !!want.since && !since, doubt: inDoubt }
   }

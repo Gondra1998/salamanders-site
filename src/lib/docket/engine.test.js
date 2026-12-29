@@ -165,6 +165,33 @@ describe('docket engine', () => {
     expect([[...opTwins(BY.irae, card)], createRules({ irae: card }).opsCount(x).n]).toEqual([[[chaos, tyr]], 0])
   })
 
+  // Codex 18 (2026-12-29): the classes filed away count, and one report on Inferno as Bulwark and on Reliquary as Heavy is in doubt
+  it('leaves a report linked to two operations in two classes to none, whichever class is picked', () => {
+    const U = 'https://discord.com/channels/900000000000000001/1322056090468356099/900000000000000050'
+    const at = (name) => MISSIONS.findIndex(([n]) => n === name)
+    const bulwark = { m: { [at('Inferno')]: true }, l: { [at('Inferno')]: U } }
+    const heavy = { m: { [at('Reliquary')]: true }, l: { [at('Reliquary')]: U } }
+    const rows = ALL.flatMap((a) => (a.req || []).filter((q) => q.opsBy))
+    const n = (irae) => rows.map((x) => createRules({ irae }).opsCount(x).n)
+    const asBulwark = n({ cls: 'Bulwark', ...bulwark, byCls: { Heavy: heavy } })
+    expect(n({ cls: 'Heavy', ...heavy, byCls: { Bulwark: bulwark } })).toEqual(asBulwark)
+    expect(asBulwark.every((v) => v === 0)).toBe(true)
+  })
+
+  it('counts the reports of a class filed away on the card in an operations count', () => {
+    const U = (n) => 'https://discord.com/channels/900000000000000001/1322056090468356099/90000000000000001' + n
+    const rows = ALL.flatMap((a) => (a.req || []).filter((x) => x.opsBy))
+    const counts = msOf(BY.irae).flatMap((m) =>
+      rows.map((x) => {
+        const shown = createRules({ irae: { cls: 'Bulwark', m: { [m]: true }, l: { [m]: U(m) } } }).opsCount(x).n
+        const away = createRules({ irae: { cls: 'Heavy', byCls: { Bulwark: { m: { [m]: true }, l: { [m]: U(m) } } } } }).opsCount(x).n
+        return [shown, away]
+      }),
+    )
+    expect(counts.some(([shown]) => shown > 0)).toBe(true)
+    expect(counts.every(([shown, away]) => shown === away)).toBe(true)
+  })
+
   it('asks Vigilia Mortis for any five Oaths', () => {
     const oaths = BY.vigilia.req.at(-1)
     const four = Object.fromEntries(oaths.a.slice(1).map((k) => [k, { on: true }]))

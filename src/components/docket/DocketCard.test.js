@@ -104,6 +104,20 @@ it('names under a count row a report linked to different operations, with a link
   expect(card('rkLexicanium', true).find('.dk-doubt').exists()).toBe(false)
 })
 
+// Codex 17 (2026-12-29): a report in doubt under Mixed classes ('' in byCls) is a class filed away: named so, the link leads to the card
+it('names a report in doubt under Mixed classes as such and leads to its card, not to the class shown', () => {
+  const U = 'https://discord.com/channels/900000000000000001/1322056090468356099/900000000000000071'
+  const V = 'https://discord.com/channels/900000000000000001/1322056090468356099/900000000000000072'
+  const at = (name) => MISSIONS.findIndex(([m]) => m === name)
+  const run = { id: 'r', t: '', d: '', u: '', m: {}, l: { [at('Inferno')]: U } }
+  docket.record = { irae: { cls: 'Heavy', l: { [at('Reliquary')]: V }, byCls: { '': { l: { [at('Reliquary')]: U } } } }, numquam: { runs: [run] } }
+  const links = card('rkLexicanium', true).findAll('.dk-doubt a').map((a) => [a.text(), a.attributes('href')])
+  expect(links).toEqual([
+    ['Irae Draconis · Mixed classes · Reliquary', '#irae'],
+    ['Numquam Amicus · Run 1 · Inferno', '#numquam'],
+  ])
+})
+
 // The route (user, 2026-12-22): every requirement a station on one line that ends at Write. The station next carries
 // an ember ring: the operations until enough are ticked, then the first row not met.
 it('marks the station that is next on the route, and ends it at Write', async () => {

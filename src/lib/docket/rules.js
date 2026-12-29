@@ -254,10 +254,32 @@ export function twinsOf(list) {
   const seen = new Set()
   return list.flatMap((u, j) => {
     if (!isLink(u)) return []
-    // a message path is that message whatever stands before it (a port, a user name: Codex 14), so it is no other post
-    const id = messageOf(u)?.[1] ?? PATH.exec(pathOf(u))?.[2] ?? u.trim()
+    const id = postId(u)
     return seen.has(id) ? [j] : (seen.add(id), [])
   })
+}
+// a message path is that message whatever stands before it (a port, a user name: Codex 14) or after it (a slash, a query)
+export const postId = (u) => messageOf(u)?.[1] ?? PATH.exec(pathOf(u))?.[2] ?? u.trim()
+/**
+ * The operations of an entry whose report is a message an earlier operation of the card holds already, however its link is
+ * written, each to that first one (Map). One report proves one operation (Codex 01, 2026-12-29: one link with a slash added
+ * ticked two and made Dominus ready): progress, quotas, step, card and post leave the twin out.
+ */
+export function opTwins(a, s) {
+  const first = new Map()
+  const out = new Map()
+  for (const i of msOf(a)) {
+    if (!isLink(s?.l?.[i])) continue
+    const id = postId(s.l[i])
+    if (first.has(id)) out.set(i, first.get(id))
+    else first.set(id, i)
+  }
+  return out
+}
+/** The ticked operations of an entry that count: not one whose report is another's (opTwins). */
+export const opsOn = (a, s) => {
+  const twins = opTwins(a, s)
+  return msOf(a).filter((i) => s?.m?.[i] && !twins.has(i))
 }
 export function reportOf(u) {
   const m = messageOf(u)
@@ -280,7 +302,7 @@ export const opAt = (a, i) => (linkTicks(a) ? 'l-' : 'm-') + i
 /** Whether one more operation is too many on an entry s: it has as many as the card needs, or as many of that enemy as a row asks. */
 export function opFull(a, s, i) {
   const all = msOf(a)
-  const on = all.filter((j) => s.m?.[j])
+  const on = opsOn(a, s)
   const need = a.need || all.length
   if (on.length >= need) return true
   // the enemy rows (foe + n) must still fit into what is left once i is ticked: 2 + 2 of 4 is a quota of each, 4 + 4 of 9
@@ -439,9 +461,9 @@ export function createRules(record, { now = Date.now, find } = {}) {
     return !!S(a.k).r?.[i] || autoOn(a, i)
   }
   // foe + n: at least n ticked operations of the card fought against that enemy
-  const foeOk = (a, x) => msOf(a).filter((m) => S(a.k).m?.[m] && FOE[MISSIONS[m][0]] === x.foe).length >= (x.n || 1)
+  const foeOk = (a, x) => opsOn(a, S(a.k)).filter((m) => FOE[MISSIONS[m][0]] === x.foe).length >= (x.n || 1)
   // proctor: a ticked operation of that enemy, marked as witnessed by a proctor (pr)
-  const proctorOk = (a, x) => msOf(a).some((m) => S(a.k).m?.[m] && S(a.k).pr?.[m] && FOE[MISSIONS[m][0]] === x.proctor)
+  const proctorOk = (a, x) => opsOn(a, S(a.k)).some((m) => S(a.k).pr?.[m] && FOE[MISSIONS[m][0]] === x.proctor)
   // the rows that count as requirements: not one that only sums up others (rows), which would count them twice, nor one its tracker
   // holds (inTracker: a Dragonguard team's Siege run, which its crew row already waits for; user, 2026-12-22)
   // lines of a row above them (sub: Final Vault's events) count once, as that row (user, 2026-12-25)
@@ -461,7 +483,7 @@ export function createRules(record, { now = Date.now, find } = {}) {
     let n = 0
     let d = 0
     if (ms.length) {
-      n += Math.min(ms.filter((i) => s.m?.[i]).length, need)
+      n += Math.min(opsOn(a, s).length, need)
       d += need
     }
     if (a.req) {
@@ -504,6 +526,18 @@ export function createRules(record, { now = Date.now, find } = {}) {
     const from = since ? new Date(since + 'T00:00').getTime() : null
     const found = new Map()
     let unknown = 0
+    // a message is the operation it was first linked to, on any card: linked again to another operation it is a twin there and
+    // counts nowhere else (Codex 09, 2026-12-29: a Tyranid report again on Reliquary made a tenth Chaos one)
+    const firstOp = new Map()
+    for (const a of ALL) {
+      if (!a.ms) continue
+      const s = S(a.k)
+      for (const l of [s.l, ...(s.runs || []).map((r) => r.l)])
+        for (const [key, raw] of Object.entries(l || {})) {
+          const rep = reportOf(raw)
+          if (rep && String(+key) === key && msOf(a).includes(+key) && !firstOp.has(rep.id)) firstOp.set(rep.id, +key)
+        }
+    }
     for (const a of ALL) {
       if (!a.ms) continue
       const s = S(a.k)
@@ -512,7 +546,7 @@ export function createRules(record, { now = Date.now, find } = {}) {
           const m = +key
           const rep = reportOf(raw)
           // an operation the card does not list is not shown on it; a place is written one way only ("01", "1.0", "+1" are none: Codex 16)
-          if (!rep || String(m) !== key || !msOf(a).includes(m)) continue
+          if (!rep || String(m) !== key || !msOf(a).includes(m) || firstOp.get(rep.id) !== m) continue
           if (want.foe && FOE[MISSIONS[m][0]] !== want.foe) continue
           if (want.dif && !(a.k in DIF_OF)) {
             unknown++ // the row asks a difficulty the card does not name

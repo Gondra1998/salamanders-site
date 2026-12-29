@@ -145,7 +145,8 @@ describe('DocketOverview', () => {
     })
 
     it('offers one still open on several when each asks for another, and leads there from the bar only', async () => {
-      const done = (...at) => ({ pin: true, m: Object.fromEntries(at.map((i) => [i, true])), l: Object.fromEntries(at.map((i) => [i, LINK])) })
+      // a report of its own on each: one on two operations proves only the first (Codex 01)
+      const done = (...at) => ({ pin: true, m: Object.fromEntries(at.map((i) => [i, true])), l: Object.fromEntries(at.map((i) => [i, LINK + i])) })
       const all = BY.domLegionarii.ms.concat(2, 11, 12)
       const w = overview({ irae: done(...all.filter((i) => ![1, 3].includes(i))), domLegionarii: done(1), art3: done(0, 1) })
       const bar = panel(w, 'Tracked').find('.ov-plan-head')

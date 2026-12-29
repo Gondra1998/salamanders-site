@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createEngine } from './engine'
-import { ALL, BY, createRules, hasRibbon } from './rules'
+import { ALL, BY, createRules, hasRibbon, msOf } from './rules'
 import { POSTS } from './posts'
 import { CLASSES, MISSIONS } from './catalogue'
 import { missingLinks, nextStep } from './next'
@@ -86,6 +86,44 @@ describe('docket engine', () => {
     expect(createRules(six).rOn(BY.reliquii, 0)).toBe(false)
     expect(createRules({ ...six, reliquiiLegionarii: { on: true } }).rOn(BY.reliquii, 0)).toBe(true)
   })
+
+  // Codex 01 (2026-12-29): one report with a slash or a query added ticked a second operation and made the card ready
+  it('counts one report on one operation only, however its link is written: progress, quota, step and post', () => {
+    const U = 'https://discord.com/channels/900000000000000001/900000000000000002/900000000000000003'
+    const ms = msOf(BY.domLegionarii).slice(0, BY.domLegionarii.need) // as many as it needs: a twin leaves it one short
+    const own = (i) => U.replace(/3$/, String(10 + i))
+    for (const again of [U + '/', U + '?x=1', ' ' + U.replace('discord.com', 'Discord.com')]) {
+      const l = Object.fromEntries(ms.map((i) => [i, own(i)]))
+      const [a, b] = ms
+      Object.assign(l, { [a]: U, [b]: again })
+      const record = { domLegionarii: { m: Object.fromEntries(ms.map((i) => [i, true])), l, r: {} } }
+      const rules = createRules(record)
+      expect(rules.prog(BY.domLegionarii)).toBeLessThan(createRules({ domLegionarii: { ...record.domLegionarii, l: { ...l, [b]: own(b) } } }).prog(BY.domLegionarii))
+      const step = nextStep(BY.domLegionarii, { rules, engine: createEngine({ record }), drafts: [], confirmed: () => false, me: {}, held: [] })
+      expect([step.text, step.at]).toEqual([`One report on two operations: ${MISSIONS[a][0]} and ${MISSIONS[b][0]}`, 'l-' + b])
+      const post = createEngine({ record }).app(BY.domLegionarii)
+      expect(post).toContain(`${MISSIONS[b][0]} (same report as ${MISSIONS[a][0]}`)
+      expect(post.split(U).length - 1).toBe(1) // the report once
+    }
+  })
+
+  // Codex 09, 10 (2026-12-29)
+  it('counts a report on two operations for the first only, in an operations count and in the run and team posts', () => {
+    const U = (n) => 'https://discord.com/channels/900000000000000001/1322056090468356099/90000000000000002' + n
+    const at = (name) => MISSIONS.findIndex(([n]) => n === name)
+    const [tyr, chaos] = [at('Inferno'), at('Reliquary')]
+    const x = ALL.flatMap((a) => (a.req || []).filter((q) => q.opsBy?.foe === 'Chaos'))[0]
+    const count = (l) => createRules({ irae: { m: { [tyr]: true, [chaos]: true }, l } }).opsCount(x).n
+    expect([count({ [tyr]: U(1), [chaos]: U(2) }), count({ [tyr]: U(1), [chaos]: U(1) })]).toEqual([1, 0])
+    // the run post of an earned Irae and a Dragonguard team's post name the second without the link
+    const once = (post) => post.split(U(1)).length - 1
+    const twin = { m: { [tyr]: true, [chaos]: true }, l: { [tyr]: U(1), [chaos]: U(1) + '/' } }
+    const run = createEngine({ record: { irae: { on: true, runs: [{ id: 'r1', t: '', d: '', u: '', m: {}, l: {} }], ...twin } } }).app(BY.irae)
+    expect([once(run), run.includes('Reliquary (same report as Inferno')]).toEqual([1, true])
+    const team = createEngine({ record: { dgTeam1: twin } }).app(BY.dgTeam1)
+    expect([once(team), team.includes('Reliquary (same report as Inferno')]).toEqual([1, true])
+  })
+
 
   it('asks Vigilia Mortis for any five Oaths', () => {
     const oaths = BY.vigilia.req.at(-1)

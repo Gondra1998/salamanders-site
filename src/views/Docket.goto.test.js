@@ -179,7 +179,7 @@ describe('from the Overview to the field', () => {
   // Phase 8.3
   it('leads to the Build class of Peritus Comperio, and saves nothing', async () => {
     const { ms } = BY.perComperio
-    const entry = { pin: true, m: Object.fromEntries(ms.map((i) => [i, true])), l: Object.fromEntries(ms.map((i) => [i, LINK + '3'])), r: { 0: true } }
+    const entry = { pin: true, m: Object.fromEntries(ms.map((i) => [i, true])), l: Object.fromEntries(ms.map((i) => [i, LINK + (30 + i)])), r: { 0: true } } // a report each (Codex 01)
     await page({ perComperio: entry, perPrincipii: { on: true } })
     const before = JSON.stringify(docket.record)
     await follow('perComperio')

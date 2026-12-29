@@ -25,6 +25,8 @@ import {
   msOf,
   offRow,
   opFull,
+  opsOn,
+  opTwins,
   ownCompany,
   postsIn,
   countedAt,
@@ -106,8 +108,8 @@ const passed = computed(() => (status.value === 'passed' ? r.value.passedBy(a.va
 const ms = computed(() => msOf(a.value))
 const need = computed(() => a.value.need || ms.value.length)
 const count = (o) => Object.values(o || {}).filter(Boolean).length
-// the ticked operations among those shown
-const opsDone = (m) => ms.value.filter((i) => m?.[i]).length
+// the ticked operations among those shown that count: not one whose report is another's (opsOn; Codex 01)
+const opsDone = (x) => opsOn(a.value, x || {}).length
 const runs = computed(() => (e.value.RUNS(a.value) ? e.value.runsGet(e.value.BY[k.value]) : null))
 const id = computed(() => `dk-${k.value}`)
 const verified = computed(() => docket.verified.has(k.value) && !roleOnly.value) // a rank's line names its role anyway
@@ -143,7 +145,7 @@ const counts = computed(() => {
         ? { l: 'Counted', n: cc.reduce((t, [c, , max]) => t + Math.min(x[c] || 0, max), 0), of: cc.reduce((t, c) => t + c[2], 0), w: 'counted' }
         : null
   return [
-    ms.value.length && { l: 'Operations', n: Math.min(opsDone(x.m), need.value), of: need.value, w: 'ops' },
+    ms.value.length && { l: 'Operations', n: Math.min(opsDone(x), need.value), of: need.value, w: 'ops' },
     matches.value
       ? { l: 'Matches', n: matches.value[0], of: matches.value[1], w: 'matches' }
       : a.value.req && { l: 'Requirements', n: r.value.rCnt(a.value), of: r.value.rAll(a.value), w: ms.value.length || ctr ? 'req' : 'requirements' },
@@ -191,7 +193,7 @@ const showMeter = computed(() => !['earned', 'passed'].includes(status.value) &&
 // a ticked operation of this enemy is marked as witnessed by a proctor
 const byLink = computed(() => linkTicks(a.value))
 const witnessed = (foe) => ms.value.some((j) => s.value.m?.[j] && s.value.pr?.[j] && FOE[MISSIONS[j][0]] === foe)
-const foeRows = computed(() => !!a.value.req?.some((q) => asReq(q).foe))
+const twins = computed(() => opTwins(a.value, s.value))
 const ops = computed(() =>
   ms.value.map((i) => ({
     i,
@@ -200,8 +202,8 @@ const ops = computed(() =>
     on: !!s.value.m?.[i],
     full: !s.value.m?.[i] && opFull(a.value, s.value, i),
     link: s.value.l?.[i] || '',
-    // the same report on another operation (an earlier report given to each on two devices): it proves only one
-    twin: foeRows.value && https(s.value.l?.[i]) ? MISSIONS[ms.value.find((j) => j !== i && s.value.l?.[j]?.trim() === s.value.l[i].trim())]?.[0] || '' : '',
+    // the same message as an earlier operation's report, however its link is written: it proves only that one (Codex 01, 2026-12-29)
+    twin: twins.value.has(i) ? MISSIONS[twins.value.get(i)][0] : '',
     // a card that asks for a proctor: a ticked full Chaos or Tyranid operation can be marked as witnessed, until
     // another of that enemy is (one of each is asked for); the marked one keeps its mark to take it back
     proctor:
@@ -447,7 +449,7 @@ const linkedBefore = computed(() => {
   return out
 })
 const gameRows = computed(() => reqs.value.filter((q) => !q.sec && !q.sub)) // a line of the row above it counts as that row
-const gameDone = computed(() => Math.min(opsDone(s.value.m), need.value) + done(gameRows.value))
+const gameDone = computed(() => Math.min(opsDone(s.value), need.value) + done(gameRows.value))
 const gameAll = computed(() => need.value + gameRows.value.length)
 const groupsOf = (part) =>
   part === 'rreq' || part === 'rgame'
@@ -498,7 +500,7 @@ const panels = computed(() =>
                 : reqs.value.length
                   ? [['Requirements', ['all'], `${done(reqs.value)} / ${reqs.value.length}`]]
                   : []),
-              ...(ops.value.length ? [['Gameplay Requirements', ['ops'], `${Math.min(opsDone(s.value.m), need.value)} / ${need.value}`]] : []),
+              ...(ops.value.length ? [['Gameplay Requirements', ['ops'], `${Math.min(opsDone(s.value), need.value)} / ${need.value}`]] : []),
             ]
           : routeParts.value.length || shellCtrs.value
             ? [['Gameplay Requirements', routeParts.value, gameCount(routeParts.value)]]
@@ -531,7 +533,7 @@ const folded = (title, blocks) => foldable.value.has(title) && !unfolded.value.h
 // The route (user, 2026-12-22): every requirement a station on one line that ends at Write. The station next is the
 // operations until enough are ticked, else the first row not met, in the order shown (the open build tab only).
 const nowAt = computed(() => {
-  if (ops.value.length && opsDone(s.value.m) < need.value) return 'ops'
+  if (ops.value.length && opsDone(s.value) < need.value) return 'ops'
   const rows = reqGroups.value.flatMap(([, blocks]) => blocks.flatMap((b) => b.rows))
   return rows.find((q) => !q.on)?.i ?? null
 })
@@ -722,7 +724,7 @@ function lacks(act) {
   const run = act === saveRun
   const links = filesRun(act) ? [...unfinished().map((o) => `${o.label}: report link not finished`), ...waitingKills()] : []
   const x = s.value
-  const n = opsDone(x.m)
+  const n = opsDone(x)
   const needed = x.on ? [] : (a.value.ctr || []).filter((c) => c[3])
   if (!run && !n && !hasKills(x) && (x.on || !(isNamed(x.team) || count(x.r) || needed.some(([c]) => x[c])))) return links
   return [
@@ -801,7 +803,7 @@ function pickClass(c) {
   })
 }
 // how many operations a class (or team) has ticked, the one shown or one filed away
-const clsDone = (c) => opsDone(c === picked(s.value) ? s.value.m : s.value.byCls?.[c]?.m)
+const clsDone = (c) => opsDone(c === picked(s.value) ? s.value : s.value.byCls?.[c])
 // The class row: one button each. The class Iraes and Numquams are records of their own (other cards ask for them), so a button there
 // asks the page to show that one in this card's place (swap).
 // Class Iraes opens on the class under way, else on the first
@@ -1277,7 +1279,7 @@ const historyBox = ref(null)
 // nothing to file (no team, operation, link or note): saved by mistake it would count as one more time earned, so it asks
 const emptyRun = computed(() => {
   const x = s.value
-  return !hasKills(x) && !isNamed(x.team) && !opsDone(x.m) && !Object.values(x.l || {}).some(typed) && !typed(x.u) && !typed(x.note)
+  return !hasKills(x) && !isNamed(x.team) && !ms.value.some((i) => x.m?.[i]) && !Object.values(x.l || {}).some(typed) && !typed(x.u) && !typed(x.note)
 })
 const saveEmpty = () => saveRun()
 async function saveAsked() {
@@ -1449,7 +1451,7 @@ const copyRuns = () =>
       <dl v-if="asked === saveRun" class="dk-ask-sum">
         <template v-if="ops.length">
           <dt>Operations</dt>
-          <dd>{{ opsDone(s.m) }} / {{ need }}</dd>
+          <dd>{{ opsDone(s) }} / {{ need }}</dd>
           <dt>Reports</dt>
           <dd>{{ reported }}</dd>
         </template>
@@ -1853,10 +1855,10 @@ const copyRuns = () =>
               </h4>
               <section v-if="part === 'ops'" class="dk-sec dk-st-ops">
                 <div class="dk-ops-head">
-                  <span class="dk-node" :class="{ done: opsDone(s.m) >= need, now: nowAt === 'ops' }" aria-hidden="true"></span>
+                  <span class="dk-node" :class="{ done: opsDone(s) >= need, now: nowAt === 'ops' }" aria-hidden="true"></span>
                   <h4 class="dk-ops-t">{{ item.trial || 'Operations' }}</h4>
                   <span class="dk-ops-n"
-                    ><span class="dk-sec-n">{{ opsDone(s.m) }} / {{ need }}</span> completed<template v-if="reported">
+                    ><span class="dk-sec-n">{{ opsDone(s) }} / {{ need }}</span> completed<template v-if="reported">
                       · <span class="dk-ops-rep">{{ reported }} {{ reported === 1 ? 'report' : 'reports' }}</span></template
                     ><template v-for="q in foeHead" :key="q.i">
                       ·
@@ -1868,7 +1870,7 @@ const copyRuns = () =>
                 </div>
                 <!-- one segment for each operation the card needs (a plain bar past twenty) -->
                 <div class="dk-segs" :class="{ solid: need > 20 }" aria-hidden="true">
-                  <span v-for="j in Math.min(need, 20)" :key="j" :class="{ on: j <= Math.min(opsDone(s.m), need) * (Math.min(need, 20) / need) }"></span>
+                  <span v-for="j in Math.min(need, 20)" :key="j" :class="{ on: j <= Math.min(opsDone(s), need) * (Math.min(need, 20) / need) }"></span>
                 </div>
                 <!-- what every operation must meet (mhd), as a block heading over the rows, like a requirement block's -->
                 <!-- the operations' short line, unless the post's lead says it over them (Storm Proven; a trial keeps its heading) -->

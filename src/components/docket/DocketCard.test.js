@@ -1953,14 +1953,14 @@ it('settles one report on two operations of Storm Proven by its own report, and 
   docket.record = { stormProven: structuredClone(twin) }
   const w = card('stormProven', true)
   const tyranid = () => docket.engine.app(BY.stormProven).split('\n').find((x) => x.includes('Tyranid operations'))
-  expect(w.findAll('.dk-twin').map((x) => x.text())).toEqual(['Same report as Decapitation: replace or remove it on one', 'Same report as Inferno: replace or remove it on one'])
+  expect(w.findAll('.dk-twin').map((x) => x.text())).toEqual(['Same report as Inferno: replace or remove it on one']) // the second, as the step and the post say (Codex 01)
   expect(tyranid()).toMatch(/^> - Not met yet:/)
   await w.find('.dk-ops [data-at="l-1"] .dk-rl-btn').trigger('click') // Edit
   await w.find('.dk-ops [data-at="l-1"] input').setValue(B)
   expect([docket.record.stormProven.l, w.findAll('.dk-twin').length, tyranid()]).toEqual([{ 0: A, 1: B }, 0, expect.stringMatching(/^> - True solo/)])
   docket.undoLast()
   await w.vm.$nextTick()
-  expect([docket.record.stormProven, w.findAll('.dk-twin').length, tyranid()]).toEqual([twin, 2, expect.stringMatching(/^> - Not met yet:/)])
+  expect([docket.record.stormProven, w.findAll('.dk-twin').length, tyranid()]).toEqual([twin, 1, expect.stringMatching(/^> - Not met yet:/)])
 })
 
 describe('the reports Storm Proven held before its operations', () => {

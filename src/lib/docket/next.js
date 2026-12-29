@@ -16,6 +16,8 @@ import {
   offRow,
   opAt,
   opFull,
+  opsOn,
+  opTwins,
   ownCompany,
   postsIn,
   provenBy,
@@ -193,14 +195,13 @@ export function nextStep(a, docket, granted = provenBy(docket.held)) {
   const unpicked = (x) => !!x.build && !askedOf(x, rules.S).length
 
   // typed, but not complete or not confirmed
-  const foeRows = !!a.req?.some((q) => asReq(q).foe)
+  const twins = opTwins(a, s)
   for (const i of ms) {
     const u = s.l?.[i]
     if (!typed(u)) continue
     if (!isLink(u)) return begun(`Complete the report link: ${MISSIONS[i][0]}`, 'l-' + i)
-    // one report on two operations of a card with foe rows (an earlier report given to each on two devices): it proves one
-    const twin = foeRows && ms.slice(0, ms.indexOf(i)).find((j) => isLink(s.l?.[j]) && s.l[j].trim() === u.trim())
-    if (twin !== undefined && foeRows) return begun(`One report on two operations: ${MISSIONS[twin][0]} and ${MISSIONS[i][0]}`, 'l-' + i)
+    // one report on two operations, however its link is written (opTwins; Codex 01, 2026-12-29: every card): it proves the first
+    if (twins.has(i)) return begun(`One report on two operations: ${MISSIONS[twins.get(i)][0]} and ${MISSIONS[i][0]}`, 'l-' + i)
     if (!s.m?.[i] && !opFull(a, s, i)) return begun(`Confirm: ${MISSIONS[i][0]}`, opAt(a, i))
   }
   for (const { i, x } of rows) {
@@ -333,7 +334,7 @@ function asks(a, op, docket) {
   const { rules, engine } = docket
   const s = rules.S(a.k)
   const ms = msOf(a)
-  const on = ms.filter((i) => s.m?.[i])
+  const on = opsOn(a, s)
   const foe = FOE[MISSIONS[op][0]]
   const quota = foe && (a.req || []).find((x) => x.foe === foe)
   const main = familyOf(a.k)?.[0]

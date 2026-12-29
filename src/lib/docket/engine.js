@@ -23,6 +23,8 @@ import {
   MONTHS,
   msOf,
   offRow,
+  opTwins,
+  postId,
   shownReq,
   siegeRow,
   slotsOf,
@@ -992,7 +994,7 @@ export function createEngine({ record, emoji = {}, links = {}, roles = {}, dispu
     else L.push(`- *Complete all Missions on ${lethal ? `${em('LethalDifficulty')} **Lethal**` : `${em('AbsoluteDifficulty')} **Absolute**`} difficulty.*`)
     msOf(a)
       .filter((i) => s.m && s.m[i])
-      .forEach((i) => L.push(`> ${em(MIS[i][1])} ${lk(MIS[i][0], s.l && s.l[i])}`))
+      .forEach((i) => L.push(`> ${em(MIS[i][1])} ${sameAs(a, s, i) || lk(MIS[i][0], s.l && s.l[i])}`))
     L.push(
       '',
       `${em('Terminus')} Each mission was completed with **Extermination Rank A** precision.`,
@@ -1002,6 +1004,12 @@ export function createEngine({ record, emoji = {}, links = {}, roles = {}, dispu
     )
     if (typed(s.note)) L.push('', s.note)
     return L.join('\n')
+  }
+  // an operation a report proves already another of the card holds: named without the link, the one rule for every post (opTwins;
+  // Codex 01 and 10, 2026-12-29: the run and team posts linked it twice)
+  const sameAs = (a, s, i) => {
+    const first = opTwins(a, s).get(i)
+    return first == null ? null : `${MIS[i][0]} (same report as ${MIS[first][0]}: replace or remove it on one)`
   }
   // A tracker's report as an application lists it: its emoji, its post (the first message, where Discord split it: the rest
   // stands right under it; user, 2026-12-22), its members. An older record's parts stay stored, unused.
@@ -1030,7 +1038,7 @@ export function createEngine({ record, emoji = {}, links = {}, roles = {}, dispu
       ...(a.ms ? [`- *Complete every Operation on ${em('AbsoluteDifficulty')} **Absolute** difficulty with this team of my company.*`] : []),
       ...msOf(a)
         .filter((i) => s.m && s.m[i])
-        .map((i) => `> ${em(MIS[i][1])} ${lk(MIS[i][0], s.l && s.l[i])}`),
+        .map((i) => `> ${em(MIS[i][1])} ${sameAs(a, s, i) || lk(MIS[i][0], s.l && s.l[i])}`),
       // rows that ask for reports (the Eternal War wins): the row, then its reports; a row with its icon (a game type of
       // Sergeant-at-Arms) a line for each match, under its name
       ...(a.req || []).flatMap((r, i) => {
@@ -1167,21 +1175,19 @@ export function createEngine({ record, emoji = {}, links = {}, roles = {}, dispu
     // (ll, rl) and not yet given to one, numbered, each once; none the post shows already as a ticked operation's (two devices
     // may give one away at once)
     // one report on two ticked operations (two devices gave it to both) proves the first only: the second is named without it
-    const firstOf = {}
-    const twinOf = {}
-    for (const m of msOf(a).filter((m) => s.m?.[m] && https(s.l?.[m]))) {
-      const u = s.l[m].trim()
-      if (u in firstOf) twinOf[m] = MIS[firstOf[u]][0]
-      else firstOf[u] = m
-    }
+    // by its message, however the link is written (opTwins, postId; Codex 01, 2026-12-29)
+    const twinOf = Object.fromEntries([...opTwins(a, s)].map(([m, first]) => [m, MIS[first][0]]))
+    const given = new Set(
+      msOf(a)
+        .filter((m) => s.m?.[m] && https(s.l?.[m]))
+        .map((m) => postId(s.l[m])),
+    )
     const foeReports = (x, i) => {
-      const old = [
-        ...new Set(
-          rowLinks(a.k, i)
-            .filter(https)
-            .map((u) => u.trim()),
-        ),
-      ].filter((u) => !(u in firstOf))
+      const seen = new Set(given)
+      const old = rowLinks(a.k, i)
+        .filter(https)
+        .map((u) => u.trim())
+        .filter((u) => !seen.has(postId(u)) && seen.add(postId(u)))
       const ops = msOf(a).filter((m) => s.m?.[m] && FOE[MIS[m][0]] === x.foe)
       return [
         ...ops.map(
@@ -1276,7 +1282,8 @@ export function createEngine({ record, emoji = {}, links = {}, roles = {}, dispu
     part(reports(isSiege(a.s) && !msOf(a).length, own), own)
     const opLine = (i) => `${em(MIS[i][1])} ${lk(MIS[i][0], s.l && s.l[i])}${proctorOf(i)}`
     const ticked = msOf(a).filter((i) => s.m && s.m[i])
-    const opLines = ticked.map((i) => '> - ' + opLine(i))
+    // a report on two operations goes with the first: the second is named without it (Codex 01, 2026-12-29)
+    const opLines = ticked.map((i) => '> - ' + (sameAs(a, s, i) ? `${em(MIS[i][1])} ${sameAs(a, s, i)}` : opLine(i)))
     const heading = headings(a)
     const told = new Set() // this list does not say which row a line is for: a Totalum that meets two of them stands once
     const rowOf = ([x, i]) => {

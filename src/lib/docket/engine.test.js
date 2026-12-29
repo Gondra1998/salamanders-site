@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createEngine } from './engine'
-import { ALL, BY, createRules, hasRibbon, msOf } from './rules'
+import { ALL, BY, createRules, hasRibbon, msOf, opTwins } from './rules'
 import { POSTS } from './posts'
 import { CLASSES, MISSIONS } from './catalogue'
 import { missingLinks, nextStep } from './next'
@@ -124,6 +124,28 @@ describe('docket engine', () => {
     expect([once(team), team.includes('Reliquary (same report as Inferno')]).toEqual([1, true])
   })
 
+
+  // Codex 12, 13 (2026-12-29): which operation a report goes to may not hang on the order the count reads the links in
+  it('gives a report on two operations to the one the card takes, and leaves a report linked to two in different runs to none', () => {
+    const U = 'https://discord.com/channels/900000000000000001/1322056090468356099/900000000000000040'
+    const rows = ALL.flatMap((a) => (a.req || []).filter((q) => q.opsBy))
+    // a card whose order is not the missions' numbers (Peritus Comperio: Termination before Fall of Atreus)
+    const [a, p, q] = ALL.flatMap((b) => msOf(b).flatMap((p, i) => msOf(b).slice(i + 1).filter((q) => q < p).map((q) => [b, p, q])))[0]
+    const both = { [a.k]: { m: { [p]: true, [q]: true }, l: { [p]: U, [q]: U } } }
+    expect([...opTwins(a, both[a.k])]).toEqual([[q, p]]) // the card takes p, the earlier on it
+    const ops = rows.map((x) => createRules(both).opsCount(x).list.map((f) => f.op)).flat()
+    expect(ops.length).toBeGreaterThan(0)
+    expect(ops.every((op) => op === MISSIONS[p][0])).toBe(true)
+    // one report on Inferno in a saved run and on Reliquary in the run being made: in doubt, before saving and after
+    const at = (name) => MISSIONS.findIndex(([n]) => n === name)
+    const [tyr, chaos] = [at('Inferno'), at('Reliquary')]
+    const run = (l) => ({ id: 'r' + Object.keys(l)[0], t: '', d: '', u: '', m: {}, l })
+    const before = { irae: { runs: [run({ [tyr]: U })], m: { [chaos]: true }, l: { [chaos]: U } } }
+    const after = { irae: { runs: [run({ [tyr]: U }), run({ [chaos]: U })] } }
+    const n = (record) => rows.map((x) => createRules(record).opsCount(x).n)
+    expect(n(before)).toEqual(n(after))
+    expect(n(before).every((v) => v === 0)).toBe(true)
+  })
 
   it('asks Vigilia Mortis for any five Oaths', () => {
     const oaths = BY.vigilia.req.at(-1)

@@ -534,7 +534,7 @@ describe('the operations a Discord count row finds on the cards (opsCount)', () 
     const r = createRules({
       rkBattleBrother: { on: true, date: '2026-04-01' },
       irae: { l: { [op('Reliquary')]: a, [op('Inferno')]: at('2026-05-05', 5), [op('Vox Liberatis')]: mixed } },
-      iraeTechnicus: { runs: [{ id: 'x', l: { [op('Obelisk')]: b } }], l: { [op('Vortex')]: a } }, // a again: one operation
+      iraeTechnicus: { runs: [{ id: 'x', l: { [op('Obelisk')]: b } }], l: { [op('Reliquary')]: a } }, // a again on the same operation, another card: once
       domLegionarii: { l: { [op('Fall of Atreus')]: old } }, // before Battle Brother
       castellan: { l: { [op('Reliquary')]: at('2026-05-06', 6) } }, // Substantial: not hard enough
     })
@@ -544,7 +544,7 @@ describe('the operations a Discord count row finds on the cards (opsCount)', () 
     const more = createRules({
       rkBattleBrother: { on: true, date: '2026-04-01' },
       irae: { l: { [op('Reliquary')]: a, [op('Inferno')]: a.replace(OPS_REPORTS, '900000000000000002') } },
-      numquam: { l: { [op('Obelisk')]: a.replace('https://discord.com', 'https://canary.discord.com') + '/' } },
+      numquam: { l: { [op('Reliquary')]: a.replace('https://discord.com', 'https://canary.discord.com') + '/' } },
     })
     expect(more.opsCount(lex).n).toBe(1)
     // no enemy, difficulty or date asked: every operation counts, the mixed one and Castellan's too (the Apothecary's 75)

@@ -26,6 +26,9 @@ import { createDeathwatchStore } from './deathwatchStore.js'
 import { createDiscordRoles } from './discordRoles.js'
 import { createDisplayNames } from './displayNames.js'
 import { createGalleryAccess } from './galleryAccess.js'
+import { createDocketHandler } from './docketHandler.js'
+import { createDocketReference, parseDocketLinks, parseDocketRoles } from './docketReference.js'
+import { createDocketStore } from './docketStore.js'
 import { CHANNEL_ID, galleryConfigReport, pollIntervalMs } from './galleryConfig.js'
 import { createGalleryDiscord } from './galleryDiscord.js'
 import { createGalleryHandler } from './galleryHandler.js'
@@ -174,6 +177,30 @@ const r2 = createR2({
   accessKeyId: process.env.R2_ACCESS_KEY_ID,
   secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
   endpoint: process.env.R2_ENDPOINT || undefined,
+})
+// The Personal Docket: a Legion member's own service record (docketHandler.js). Access is the Reliquarium's rule; the
+// guild's emoji come through the bot, the Docket's links from DOCKET_LINKS and its roles from DOCKET_ROLES (the
+// cards' Earned by reads who holds them from the roster's cache), so no Discord id is in the repo.
+const docketRoles = parseDocketRoles(process.env.DOCKET_ROLES)
+if (docketRoles.dropped < 0) console.warn('Docket: DOCKET_ROLES is not a JSON object; no roles are used.')
+else if (docketRoles.dropped) console.warn(`Docket: ${docketRoles.dropped} DOCKET_ROLES entries are not key → role id; they are left out.`)
+const docketLinks = parseDocketLinks(process.env.DOCKET_LINKS, GUILD_ID)
+if (docketLinks.dropped < 0) console.warn('Docket: DOCKET_LINKS is not a JSON object; no links are served.')
+else if (docketLinks.dropped) console.warn(`Docket: ${docketLinks.dropped} DOCKET_LINKS entries are not key → "channel[/message]"; they are left out.`)
+const docketRoutes = createDocketHandler({
+  access: createGalleryAccess({ roles, memberRoleId: LEGION_ROLE }),
+  store: createDocketStore(pool),
+  reference: createDocketReference({
+    discord: createLibrariusDiscord({ apiBase: DISCORD_API_BASE, botToken: BOT_TOKEN, guildId: GUILD_ID }),
+    links: docketLinks.links,
+    mentions: docketRoles.mentions,
+  }),
+  roster,
+  itemRoles: docketRoles.items,
+  // "Currently serving in the Deathwatch": Deathwatch Deployment (DEATHWATCH_ROLE_ID) or Deathwatch Command
+  deathwatchRoles: [...(process.env.DEATHWATCH_ROLE_ID || '').split(','), process.env.DEATHWATCH_COMMAND_ROLE_ID]
+    .map((id) => (id || '').trim())
+    .filter(Boolean),
 })
 const galleryStore = createGalleryStore(pool)
 const GALLERY_CHANNEL_ID = process.env.GALLERY_CHANNEL_ID || ''
@@ -477,6 +504,8 @@ Bun.serve({
       if (reportsRes) return cors(reportsRes)
       const deathwatchRes = await deathwatch(request, url)
       if (deathwatchRes) return cors(deathwatchRes)
+      const docketRes = await docketRoutes(request, url)
+      if (docketRes) return cors(docketRes)
       const galleryRes = await gallery(request, url)
       if (galleryRes) return cors(galleryRes)
       const librariusRes = await librariusRoutes(request, url)

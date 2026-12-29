@@ -458,3 +458,12 @@ create table if not exists librarius_outbox_state (
 
 -- The worker looks at the entries it left 'sending' at every start.
 create index if not exists librarius_outbox_sending_idx on librarius_outbox (state) where state = 'sending';
+
+-- Personal Docket: each Legion member's own service record.
+-- The record is the member's JSON, read and written whole; `version` is the optimistic lock between their devices.
+create table if not exists docket_records (
+  user_id     bigint primary key,
+  record      jsonb not null check (jsonb_typeof(record) = 'object'),
+  version     integer not null check (version >= 1),
+  updated_at  timestamptz not null default now()
+);

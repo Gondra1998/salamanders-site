@@ -51,7 +51,7 @@ export const rankView = ({ key, label, tier, lateral }) => ({ key, label, tier, 
 const VARIANT_OWNERS = [...COMPANY_RANKS, ...SPECIALTIES.flatMap((s) => s.ranks)]
 
 /** Company from roles only: the lowest-numbered company role, else the company a variant role implies. */
-function companyOf(roles) {
+export function companyOf(roles) {
   const held = COMPANIES.filter((c) => roles.has(c.roleId)).map((c) => c.number)
   if (held.length > 0) return { company: held[0], also: held.slice(1) }
   for (const owner of VARIANT_OWNERS) {

@@ -71,7 +71,7 @@ watch(unsure, (want) => {
   if (want && !roster.roster && roster.status !== 'loading') roster.load(auth.token)
 })
 // Hiding or leaving the page saves what is still waiting.
-const flushIfHidden = () => document.visibilityState === 'hidden' && docket.flush()
+const flushIfHidden = () => document.visibilityState === 'hidden' && docket.flush(true)
 // Ctrl+Z (Cmd+Z) outside a text field undoes the last change, like the Undo button.
 function onKey(ev) {
   const t = ev.target
@@ -88,7 +88,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', flushIfHidden)
   document.removeEventListener('keydown', onKey)
   for (const type of ['keydown', 'pointerdown']) document.removeEventListener(type, act, true)
-  docket.flush()
+  docket.flush(true)
 })
 
 const CAT_BY = Object.fromEntries(CATS.map((c) => [c[0], c]))

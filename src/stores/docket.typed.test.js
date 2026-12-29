@@ -79,3 +79,24 @@ describe('a conflict while a field is typed in', () => {
     field.remove()
   })
 })
+
+// Codex 02 (2026-12-29): typed, the field still in focus, then the tab hidden or the page left: it was lost and said Saved
+describe('leaving the page while a field is typed in', () => {
+  it('saves what is typed in the focused field when hidden or left, never on the timer', async () => {
+    getDocketRecord.mockResolvedValue({ record: { mors: { note: '' } }, version: 2, me })
+    const d = useDocket()
+    await d.load()
+    const field = Object.assign(document.createElement('input'), { value: '' })
+    field.addEventListener('change', () => d.edit('mors', (x) => (x.note = field.value)))
+    document.body.append(field)
+    field.focus()
+    field.value = 'Tactical'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await d.flush() // the timer's save: the field is still being typed in
+    expect([putDocketRecord.mock.calls.length, d.record.mors.note]).toEqual([0, ''])
+    await d.flush(true) // hidden or left
+    expect(putDocketRecord.mock.calls.at(-1)[1].mors.note).toBe('Tactical')
+    expect([d.save, document.activeElement]).toEqual(['saved', field])
+    field.remove()
+  })
+})

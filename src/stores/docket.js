@@ -412,8 +412,13 @@ export const useDocket = defineStore('docket', {
       timer = setTimeout(() => this.flush(), SAVE_DELAY_MS)
     },
 
-    /** Saves now: when the page is hidden, and when the wait is over. One save at a time; a change made meanwhile follows it. */
-    flush() {
+    /**
+     * Saves now: when the page is hidden, and when the wait is over. One save at a time; a change made meanwhile follows it.
+     * leaving: the page is hidden or closed, so what is typed in the focused field and not yet given goes too (Codex 02,
+     * 2026-12-29: it was lost, and the page said Saved). Never on the timer, which would take a field while it is typed in.
+     */
+    flush(leaving = false) {
+      if (leaving) commitTyped()
       clearTimeout(timer)
       timer = null
       if (inFlight) return inFlight // it goes on until nothing is pending

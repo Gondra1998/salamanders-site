@@ -71,6 +71,13 @@ const routes = [
     component: () => import('./views/History.vue'),
     meta: { title: 'Version History' },
   },
+  // The Personal Docket: a Legion member's own service record; the tab is optional (Overview by default).
+  {
+    path: '/docket/:tab?',
+    name: 'docket',
+    component: () => import('./views/Docket.vue'),
+    meta: { title: 'Personal Docket' },
+  },
   // The roster moved onto /companies; old links (and bookmarks, with their #branch-key) still land.
   { path: '/roster', redirect: legacyRosterTarget },
   {
@@ -139,6 +146,8 @@ export const router = createRouter({
     // The topic list, on Back, is where the reader left it: the store still holds its rows, so the page is tall at once.
     if (savedPosition && LIBRARIUS_LIST.test(to.path)) return savedPosition
     if (to.hash && to.path === from.path) return false
+    // A change of tab inside the Docket keeps the page where it is; Docket.vue scrolls when the list's top is out of view.
+    if (to.name === 'docket' && from.name === 'docket') return false
     // /companies#third is scrolled to by the page itself: as soon as its story is there, and again when
     // the roster has changed the layout above it. A jump to the top here would undo the first of those.
     if (to.hash && to.path === '/companies') return false

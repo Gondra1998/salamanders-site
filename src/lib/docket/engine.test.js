@@ -7,6 +7,7 @@ import { POSTS } from './posts'
 import { CLASSES, MISSIONS } from './catalogue'
 import { missingLinks, nextStep } from './next'
 import { FOREIGN, splitMessage } from './discord'
+import { LINKS } from './links'
 
 // Invented ids only. The engine is generated from the standalone tool (golden-checked there); these guard the seams.
 describe('docket engine', () => {
@@ -733,9 +734,9 @@ describe('docket posts link back to the member’s own tables', () => {
     expect(text).not.toContain(SERVER)
   })
 
-  it('falls back to the server’s table, and leaves the line out with none', () => {
-    expect(dmApp(undefined, { _dmTable: SERVER })).toContain(`Return to [Draconis Medal Table](${SERVER})`)
-    expect(dmApp(undefined, {})).not.toContain('Return to')
+  it('leaves the line out with no table of the member’s own, whatever the links hold', () => {
+    expect(dmApp(undefined, LINKS)).not.toContain('Return to')
+    expect(dmApp(undefined, { ...LINKS, _dmTable: SERVER })).not.toContain(SERVER)
   })
 
   it('puts a card’s tables under its application header', () => {

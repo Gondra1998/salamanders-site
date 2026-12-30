@@ -88,7 +88,6 @@ const PATHS = {
   rkPrimarchtheLordofDrakes: '1411120797434511563',
   rkFiredrakesstCompany: '1337819692445728768',
   _dmApp: '1482055397102715061',
-  _dmTable: '1373057475091107981/1456854094949122208',
   _libAccess: '1322056088865996907/1564766537540173835', // the announcement that opened the Librarium accolades to all (their Requirements)
   rkLexicanium: '1411114633250472020',
   rkCodicier: '1411114633250472020',

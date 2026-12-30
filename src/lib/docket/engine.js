@@ -1509,9 +1509,7 @@ export function createEngine({ record, emoji = {}, links = {}, roles = {}, dispu
   function dmText(d) {
     const { total, lines, m } = dmCalc(d),
       me = S('_me'),
-      // the tables linked to the Draconis Medal in Settings, else the server's table
-      back = backTo('_dm'),
-      table = !back.length && https(lk('_dmTable')) ? [`-# - Return to [Draconis Medal Table](${lk('_dmTable').trim()}).`] : back
+      table = backTo('_dm') // the tables linked to the Draconis Medal in Settings
     return `## ${em('zfire')} Accolade Application — [*Draconis Medal*](${lk('_dmApp')}) ${em('DraconisMedals')}
 **Applicant** : ${me.applicant || ''}
 **Command Designation** : ${mentions('_dmCommand')}

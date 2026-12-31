@@ -3458,19 +3458,29 @@ button.dk-open::after {
   border-top: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--color-ash) 34%, transparent);
 }
-/* tick | Proctor (only some rows) | report link: the link keeps its own column, so it lines up either way */
+/* tick, Proctor (only some rows), report link at the end; the link goes under the name where both do not fit (as columns it took the
+   name's room and lay over its picture, on phones and in two narrow columns) */
 .dk-ops > .dk-row {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-wrap: wrap;
+}
+.dk-ops > .dk-row > .dk-tick {
+  flex: 1 1 auto;
+}
+.dk-ops > .dk-row > .dk-rl {
+  margin-left: auto;
+}
+/* else Proctor stood beside a short name and under a long one */
+@media (max-width: 600px) {
+  .dk-ops > .dk-row > .dk-tick:has(+ .dk-proctor) {
+    flex-basis: 100%;
+  }
+}
+.dk-ops > .dk-row > :is(.dk-rl.editing, .dk-twin) {
+  flex-basis: 100%;
 }
 .dk-ops > .dk-row > .dk-twin {
-  grid-column: 1 / -1;
   justify-content: flex-start;
-}
-.dk-ops > .dk-row > .dk-proctor {
-  grid-column: 2;
-}
-.dk-ops > .dk-row > .dk-rl:not(.editing) {
-  grid-column: 3;
 }
 .dk-tick {
   display: flex;

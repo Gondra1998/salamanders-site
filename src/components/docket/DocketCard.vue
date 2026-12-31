@@ -20,8 +20,11 @@ import {
   begun,
   BY,
   familyOf,
+  hasMedal,
   hasRibbon,
   linkTicks,
+  MEDAL_CARDS,
+  monthPosts,
   msOf,
   offRow,
   opFull,
@@ -740,7 +743,7 @@ function lacks(act) {
     a.value.team && !isNamed(x.team) && 'Team members',
     ...(need.value < ms.value.length
       ? [n < need.value && `${need.value - n} more operation${need.value - n > 1 ? 's' : ''}`]
-      : ops.value.filter((o) => !o.on).map((o) => o.label)),
+      : ops.value.filter((o) => !o.on || o.twin).map((o) => (o.on ? `${o.label}: same report as ${o.twin}` : o.label))), // proven by none of its own (opsOn)
     // a later run asks for what its operations must make up too: Warp Harvester's kills, the enemies' quotas (Enduring Shield Vigil)
     ...reqs.value.filter((q) => !q.on && (!x.on || killRows.value.includes(q.i) || asReq(a.value.req[q.i]).foe)).map((q) => q.label),
     ...needed.filter(([c, , max]) => (x[c] || 0) < max).map(([c, label, max]) => `${label}: ${x[c] || 0} / ${max}`),
@@ -1151,6 +1154,7 @@ const setCounterOp = (field, i, value) =>
   })
 // a field per counted entry and one for the next, and every field that holds something, past the count too
 const counterRows = (field, max) => {
+  if (byHistory.value) return loose.value
   const last = Math.max(-1, ...slotsOf(s.value['cl_' + field], max))
   return [...Array(Math.max(Math.min((s.value[field] || 0) + 1, max), last + 1))].map((_, i) => i)
 }
@@ -1176,7 +1180,14 @@ const toggleLinks = (field) => {
   on.has(field) ? on.delete(field) : on.add(field)
   allLinks.value = on
 }
-const linkedCounters = computed(() => counters.value.filter((c) => c[3] || c[0] === 'n'))
+// a medal is counted from the history once that holds one: neither its count nor its months' posts are changed here (Codex 11, 2026-12-30)
+const byHistory = computed(() => MEDAL_CARDS.has(k.value) && hasMedal(docket.record._dm?.h))
+// but a post entered here before, which no month has, is shown until it is entered at its month or taken out (Codex 14)
+const loose = computed(() => {
+  const posts = monthPosts(docket.record._dm?.h)
+  return byHistory.value ? slotsOf(s.value.cl_n).filter((i) => !posts.has(s.value.cl_n[i].trim())) : []
+})
+const linkedCounters = computed(() => (byHistory.value && !loose.value.length ? [] : counters.value.filter((c) => c[3] || c[0] === 'n')))
 // a counter alone has nothing to unfold
 const folds = computed(() => !a.value.nocheck || linkedCounters.value.length > 0)
 
@@ -1386,9 +1397,9 @@ const copyRuns = () =>
         <div class="dk-end">
           <span v-if="e.RIBG[item.k] && hasRibbon(item)" class="dk-rib"><DocketRibbon :item="item" :dim="status !== 'earned'" /></span>
           <div v-if="item.nocheck" class="dk-count" role="group" :aria-label="`Times earned, ${item.n}`">
-            <button type="button" class="btn-ghost btn-sm" aria-label="One fewer" :disabled="!s.n" @click="step('n', -1, 99)">−</button>
+            <button v-if="!byHistory" type="button" class="btn-ghost btn-sm" aria-label="One fewer" :disabled="!s.n" @click="step('n', -1, 99)">−</button>
             <span class="dk-count-n" aria-live="polite">{{ s.n || 0 }}</span>
-            <button type="button" class="btn-ghost btn-sm" aria-label="One more" @click="step('n', 1, 99)">+</button>
+            <button v-if="!byHistory" type="button" class="btn-ghost btn-sm" aria-label="One more" @click="step('n', 1, 99)">+</button>
           </div>
           <!-- nothing where it is not held: "Not held" said only what the card shows anyway (user, 2026-12-28) -->
           <template v-else-if="roleOnly"
@@ -1513,7 +1524,7 @@ const copyRuns = () =>
       <div v-if="!shell && hasText && reqOpen" :id="id + '-req'" class="dk-req-panel">
         <DocketSourcePost :text="reqText" :fallback="SUMMARY[item.k]" :href="reqLink || undefined" :self="item.k" class="dk-src" />
       </div>
-      <details v-for="[field, label, max, , from] in linkedCounters" :key="field" class="dk-panel dk-ctr-links">
+      <details v-for="[field, label, max, , from] in linkedCounters" :key="field" class="dk-panel dk-ctr-links" data-by-place>
         <summary class="dk-panel-bar">
           <svg class="dk-panel-ico" viewBox="0 0 24 24" aria-hidden="true"><path :d="LINK_ICON" /></svg
           ><span class="dk-panel-t">{{ field === 'n' ? item.nlink || 'Granted post' : label }} links</span>
@@ -1521,6 +1532,7 @@ const copyRuns = () =>
         <p v-if="REPORTS[from]" class="dk-from">
           From <a :href="REPORTS[from][2]" target="_blank" rel="noopener">{{ REPORTS[from][0] }} ↗</a>
         </p>
+        <p v-if="byHistory" class="dk-from">In no month of your medal history. Enter it at its month there, or empty it here.</p>
         <component :is="item.ctrFoe ? 'div' : 'label'" v-for="i in shownRows(field, max)" :key="i" class="dk-field">
           <span>{{ field === 'n' ? item.nlink || 'Granted post' : label }} #{{ i + 1 }}</span>
           <span :class="{ 'dk-ctr-op': item.ctrFoe }">
@@ -1553,7 +1565,7 @@ const copyRuns = () =>
       </div>
     </div>
 
-    <div v-else-if="open" :id="id + '-body'" class="dk-body" :class="{ 'is-shell': shell }">
+    <div v-else-if="open && folds" :id="id + '-body'" class="dk-body" :class="{ 'is-shell': shell }">
       <!-- the detail view's banner; the requirements text unfolds under it -->
       <!-- the banner holds only Read lore and the Discord link (user, 2026-12-25): the post's text stands in the card -->
       <DetailHero v-if="shell" :item="item" :req-link="reqLink || ''" :uid="id" />
@@ -1636,7 +1648,7 @@ const copyRuns = () =>
               <button type="button" class="btn-ghost btn-sm" aria-label="One more" :data-at="'c-' + field" @click="step(field, 1, max)">+</button>
             </div>
           </div>
-          <details v-for="[field, label, max, , from] in linkedCounters" :key="field" class="dk-panel dk-ctr-links">
+          <details v-for="[field, label, max, , from] in linkedCounters" :key="field" class="dk-panel dk-ctr-links" data-by-place>
             <summary class="dk-panel-bar">
               <svg class="dk-panel-ico" viewBox="0 0 24 24" aria-hidden="true"><path :d="LINK_ICON" /></svg
               ><span class="dk-panel-t">{{ field === 'n' ? item.nlink || 'Granted post' : label }} links</span>
@@ -1774,7 +1786,7 @@ const copyRuns = () =>
               <p v-if="rowFrom(q)" class="dk-from">
                 From <a :href="REPORTS[rowFrom(q)][2]" target="_blank" rel="noopener">{{ REPORTS[rowFrom(q)][0] }} ↗</a>
               </p>
-              <div class="dk-row-links">
+              <div class="dk-row-links" data-by-place>
                 <DocketUrl
                   v-for="j in buildFields(q)"
                   :key="j"
@@ -1949,7 +1961,7 @@ const copyRuns = () =>
                 <!-- reports kept from before operations proved the foe rows: each goes to its operation only by hand -->
                 <div v-if="earlier.length" class="dk-earlier">
                   <p class="dk-blk-hd">Earlier reports: pick the operation each reports, then Give</p>
-                  <div v-for="q in earlier" :key="q.key" class="dk-row">
+                  <div v-for="q in earlier" :key="q.key" class="dk-row" :data-by-place="q.at === 'll' || null">
                     <span class="dk-earlier-name">{{ q.label }}</span>
                     <DocketRowLink :value="q.u" :label="q.label" @change="setEarlier(q, $event)" />
                     <span v-if="q.dup" class="dk-auto">Also the report of {{ q.dup }}</span>
@@ -2351,7 +2363,7 @@ const copyRuns = () =>
                             />
                           </div>
                         </div>
-                        <div v-else class="dk-row-links">
+                        <div v-else class="dk-row-links" data-by-place>
                           <!-- every place that holds something has its field, past the need too (an import; Codex 19) -->
                           <DocketUrl
                             v-for="j in buildFields(q)"

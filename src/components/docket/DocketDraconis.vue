@@ -1,8 +1,8 @@
 <script setup>
 // The Draconis Medal in four views (user, 2026-12-20, after the Codex mockups): this month's report (count the victories,
 // the medal follows the guild's points, write the application), the medal history (every granted month; the medal
-// counts come from it), the medals earned (each tier and how often), and the scoring rules. The sums and texts are the
-// standalone tool's (engine dmCalc, dmText, dmTable, dmSync); nothing here changes what is stored or how it counts.
+// counts come from it: bindMedals in rules.js, on every change), the medals earned (each tier and how often), and the scoring rules. The
+// sums and texts are the standalone tool's (engine dmCalc, dmText, dmTable); nothing here changes what is stored or how it counts.
 import { computed, nextTick, ref } from 'vue'
 import { isLink as https } from '../../lib/docket/links'
 import { useDocket } from '../../stores/docket'
@@ -77,6 +77,8 @@ function addWave() {
 // a run emptied (or set to 0) goes
 const setWave = (i, v) => dm((x) => (waveOf(v) ? (x.w[i] = waveOf(v)) : x.w.splice(i, 1)))
 const removeWave = (i) => dm((x) => x.w.splice(i, 1))
+// a month's entry, with an id of its own: what is edited, and what a draft merges, is that entry wherever it stands (Codex 21 to 23, 2026-12-31)
+const newMonth = (y, mo, p) => ({ id: crypto.randomUUID().slice(0, 8), y: String(y), mo, p, u: '', x: '' })
 const awarded = ref('')
 function award() {
   const got = dm((x, en) => {
@@ -86,8 +88,7 @@ function award() {
     // one medal a month: pressing again updates that month's row instead of adding another
     const row = (x.h ||= []).find((r) => r.y === String(y) && r.mo === x.month)
     if (row) row.p = String(total)
-    else x.h.push({ y: String(y), mo: x.month, p: String(total), u: '', x: '' })
-    en.dmSync()
+    else x.h.push(newMonth(y, x.month, String(total)))
     return [m[1], row ? 'Updated' : 'Added', `${x.month} ${y}`]
   })
   if (got) awarded.value = `${got[1]} ${got[0]} Draconis for ${got[2]} in your medal history.`
@@ -122,39 +123,36 @@ const years = computed(() =>
     .reverse(),
 )
 const recent = computed(() => [...rows.value].reverse().slice(0, 4))
-const counts = computed(() => Object.fromEntries(tiers.value.map(({ n }) => [n, rows.value.filter((r) => medalOf(r.p) === n).length])))
+// what the medal cards say: the history's medals, or those counted by hand while it holds none
+const counts = computed(() => Object.fromEntries(tiers.value.map(({ n }) => [n, docket.record['dm' + n]?.n || 0])))
 const earned = computed(() => Object.values(counts.value).reduce((t, n) => t + n, 0))
 const tiersHeld = computed(() => Object.values(counts.value).filter(Boolean).length)
 // another row of the same month and year: one medal a month
-const twin = (r) => rows.value.some((o) => o.i !== r.i && o.y === r.y && o.mo === r.mo)
+const twin = (r) => rows.value.some((o) => o.id !== r.id && o.y === r.y && o.mo === r.mo)
 
-const editRow = (i, field, value) =>
-  dm((x, en) => {
-    x.h[i][field] = value
-    en.dmSync()
+const editRow = (id, field, value) =>
+  dm((x) => {
+    const row = x.h?.find((r) => r.id === id)
+    if (row) row[field] = value // else another device took it out
   })
-const editing = ref(-1)
+const editing = ref(null) // the id of the month whose fields are open
 const history = ref(null)
-const toggle = (i) => (editing.value = editing.value === i ? -1 : i)
-async function edit(i) {
+const toggle = (id) => (editing.value = editing.value === id ? null : id)
+async function edit(id) {
   view.value = 'history'
-  editing.value = i
+  editing.value = id
   await nextTick()
   history.value?.querySelector('.dm-edit input, .dm-edit select')?.focus()
 }
 async function addRow() {
-  dm((x, en) => {
-    const now = new Date()
-    ;(x.h ||= []).push({ y: String(now.getFullYear()), mo: en.MONTHS[now.getMonth()], p: '', u: '', x: '' })
-  })
-  await edit(docket.record._dm.h.length - 1)
+  const now = new Date()
+  const row = newMonth(now.getFullYear(), e.value.MONTHS[now.getMonth()], '')
+  dm((x) => (x.h ||= []).push(row))
+  await edit(row.id)
 }
-const removeRow = (i) => {
-  editing.value = -1
-  dm((x, en) => {
-    x.h.splice(i, 1)
-    en.dmSync()
-  })
+const removeRow = (id) => {
+  editing.value = null
+  dm((x) => (x.h = (x.h ?? []).filter((r) => r.id !== id)))
 }
 
 const writeApp = () =>
@@ -291,7 +289,7 @@ function onKey(ev, i) {
             <span class="dm-gpts" :class="{ on: siege.total }">{{ siege.total }} pts</span>
           </summary>
           <div class="dm-list">
-            <div v-for="([w, p], i) in siege.runs" :key="i" class="dm-row dm-wave on">
+            <div v-for="([w, p], i) in siege.runs" :key="i" class="dm-row dm-wave on" data-by-place>
               <b class="dm-name">Run {{ i + 1 }}</b>
               <span class="dm-w">{{ p }} {{ p === 1 ? 'pt' : 'pts' }}</span>
               <div class="dm-ctr">
@@ -358,7 +356,7 @@ function onKey(ev, i) {
       </div>
       <p v-if="!years.length" class="dm-sub">No months yet. Record a granted medal in the monthly report, or add a month here.</p>
 
-      <details v-for="([y, rs, sum], yi) in years" :key="y" class="surface dm-year" :open="yi === 0 || rs.some((r) => r.i === editing)">
+      <details v-for="([y, rs, sum], yi) in years" :key="y" class="surface dm-year" :open="yi === 0 || rs.some((r) => r.id === editing)">
         <summary>
           <b class="dm-y">{{ y || 'No year' }}</b>
           <span class="dm-sub"
@@ -366,7 +364,7 @@ function onKey(ev, i) {
           >
         </summary>
         <div class="dm-cols" aria-hidden="true"><span>Month</span><span>Medal</span><span>Points</span><span>Discord</span></div>
-        <div v-for="r in rs" :key="r.i" class="dm-month-row" :class="{ open: editing === r.i }">
+        <div v-for="r in rs" :key="r.id" class="dm-month-row" :class="{ open: editing === r.id }">
           <div class="dm-line">
             <span class="dm-when">{{ r.mo }} {{ r.y }}</span>
             <span class="dm-hmedal">
@@ -383,28 +381,28 @@ function onKey(ev, i) {
             <button
               type="button"
               class="btn-ghost btn-sm dm-editbtn"
-              :aria-expanded="editing === r.i"
-              :aria-label="`${editing === r.i ? 'Done with' : 'Edit'} ${r.mo} ${r.y}`"
-              @click="toggle(r.i)"
+              :aria-expanded="editing === r.id"
+              :aria-label="`${editing === r.id ? 'Done with' : 'Edit'} ${r.mo} ${r.y}`"
+              @click="toggle(r.id)"
             >
-              <template v-if="editing === r.i">Done</template>
+              <template v-if="editing === r.id">Done</template>
               <svg v-else class="dm-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path v-for="p in ICON.edit" :key="p" :d="p" />
               </svg>
             </button>
           </div>
-          <div v-if="editing === r.i" class="dm-edit">
+          <div v-if="editing === r.id" class="dm-edit">
             <label class="dm-field">
               <span>Month</span>
-              <select class="field-forge" :value="r.mo" @change="editRow(r.i, 'mo', $event.target.value)">
+              <select class="field-forge" :value="r.mo" @change="editRow(r.id, 'mo', $event.target.value)">
                 <option v-for="mo in e.MONTHS" :key="mo">{{ mo }}</option>
               </select>
             </label>
             <label class="dm-field"
-              ><span>Year</span><input class="field-forge" inputmode="numeric" :value="r.y" @change="editRow(r.i, 'y', $event.target.value)"
+              ><span>Year</span><input class="field-forge" inputmode="numeric" :value="r.y" @change="editRow(r.id, 'y', $event.target.value)"
             /></label>
             <label class="dm-field"
-              ><span>Granted points</span><input class="field-forge" inputmode="numeric" :value="r.p" @change="editRow(r.i, 'p', $event.target.value)"
+              ><span>Granted points</span><input class="field-forge" inputmode="numeric" :value="r.p" @change="editRow(r.id, 'p', $event.target.value)"
             /></label>
             <span class="dm-preview">
               <img v-if="coin(medalOf(r.p))" :class="{ dim: !medalOf(r.p) }" :src="coin(medalOf(r.p))" alt="" width="40" height="40" />
@@ -412,12 +410,12 @@ function onKey(ev, i) {
             </span>
             <p v-if="twin(r)" class="dm-twin">{{ r.mo }} {{ r.y }} already has a medal: one a month.</p>
             <label class="dm-field dm-wide"
-              ><span>Discord post (optional)</span><DocketUrl :value="r.u" placeholder="Paste post link" @change="editRow(r.i, 'u', $event.trim())"
+              ><span>Discord post (optional)</span><DocketUrl :value="r.u" placeholder="Paste post link" @change="editRow(r.id, 'u', $event.trim())"
             /></label>
             <label class="dm-field dm-wide"
-              ><span>Note (optional)</span><input class="field-forge" :value="r.x" placeholder="Add a note" @change="editRow(r.i, 'x', $event.target.value)"
+              ><span>Note (optional)</span><input class="field-forge" :value="r.x" placeholder="Add a note" @change="editRow(r.id, 'x', $event.target.value)"
             /></label>
-            <DocketHold class="dm-rm" :aria-label="`Hold to remove ${r.mo} ${r.y}`" @done="removeRow(r.i)">Hold to remove</DocketHold>
+            <DocketHold class="dm-rm" :aria-label="`Hold to remove ${r.mo} ${r.y}`" @done="removeRow(r.id)">Hold to remove</DocketHold>
           </div>
         </div>
       </details>
@@ -446,14 +444,14 @@ function onKey(ev, i) {
         <button v-if="rows.length" type="button" class="dm-textbtn" @click="view = 'history'">View history</button>
       </div>
       <p v-if="!recent.length" class="dm-sub">No granted months yet.</p>
-      <div v-for="r in recent" :key="r.i" class="dm-line dm-recent">
+      <div v-for="r in recent" :key="r.id" class="dm-line dm-recent">
         <span class="dm-when">{{ r.mo }} {{ r.y }}</span>
         <span class="dm-hmedal">
           <span v-if="medalOf(r.p)" class="dm-rib"><DocketRibbon :item="card(medalOf(r.p))" :held="1" /></span>
           <span>{{ medalOf(r.p) ? medalOf(r.p) + ' Draconis' : 'No medal' }}</span>
         </span>
         <span class="dm-hpts">{{ parseInt(r.p, 10) || 0 }} pts</span>
-        <button type="button" class="btn-ghost btn-sm dm-editbtn" :aria-label="`Edit ${r.mo} ${r.y}`" @click="edit(r.i)">
+        <button type="button" class="btn-ghost btn-sm dm-editbtn" :aria-label="`Edit ${r.mo} ${r.y}`" @click="edit(r.id)">
           <svg class="dm-icon" viewBox="0 0 24 24" aria-hidden="true"><path v-for="p in ICON.edit" :key="p" :d="p" /></svg>
         </button>
       </div>

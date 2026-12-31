@@ -1,9 +1,11 @@
 <script setup>
 // Hold to remove: the button fills over HOLD and acts when full; letting go earlier snaps back. No confirm dialog: slow
 // where the member decides, and Undo answers a mistake. Pointer and keyboard (hold Space or Enter) both work.
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 
 const HOLD = 1500
+// of: what it takes out, in a list whose entries are known by their place alone
+const props = defineProps({ of: { type: Object, default: undefined } })
 const emit = defineEmits(['done'])
 const holding = ref(false)
 let timer = null
@@ -23,6 +25,9 @@ function stop() {
   holding.value = false
 }
 onBeforeUnmount(stop)
+// Another entry stands there now (a conflict, an Undo, one before it taken out): the hold was not meant for it (Codex 25, 2026-12-31).
+// A finger gives the button no focus, so leaving the field (commitTyped in stores/docket) does not end it.
+watch(() => props.of, stop)
 </script>
 
 <template>

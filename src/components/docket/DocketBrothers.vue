@@ -68,7 +68,7 @@ const setOp = (i, j, field, v) =>
             : 'Two different brothers outside your company: four operations each, each with its report.'
         }}
       </p>
-      <div v-for="[b, i] in of(g.home)" :key="i" class="dk-bro">
+      <div v-for="[b, i] in of(g.home)" :key="i" class="dk-bro" data-by-place>
         <DocketTeam :value="b.w" single :taken="taken" label="Brother" ask="Who did you help? Type a name" @change="set(i, 'w', $event)" />
         <div class="dk-bro-ops" role="group" :aria-label="`Operations with brother ${i + 1}`">
           <span class="dk-bro-n" :class="{ ok: done(b) >= SET_OPS }">{{ Math.min(done(b), SET_OPS) }} / {{ SET_OPS }} operations</span>
@@ -99,7 +99,7 @@ const setOp = (i, j, field, v) =>
             />
           </div>
         </div>
-        <DocketHold :aria-label="`Hold to remove brother ${i + 1}`" @done="remove(i)">Hold to remove</DocketHold>
+        <DocketHold :of="b" :aria-label="`Hold to remove brother ${i + 1}`" @done="remove(i)">Hold to remove</DocketHold>
       </div>
     </div>
   </div>

@@ -32,6 +32,11 @@ const TICKS = mapOf(tick)
 const TEXTS = mapOf(text)
 // a run's kill reports: a list for every row it names (the card counts them), never null
 const RUN_KILLS = (v) => isObject(v) && Object.values(v).every(listOf(text))
+// a list of such objects, no two with one id
+const ownIds = (fields) => (v) => {
+  const ids = Array.isArray(v) ? v.map((x) => x?.id).filter((id) => id != null) : []
+  return listOf(shape(fields))(v) && new Set(ids).size === ids.length
+}
 const ENTRY = {
   on: tick,
   pin: tick,
@@ -47,13 +52,7 @@ const ENTRY = {
   wk: mapOf(count), // a mission's kills waiting for their report (verify.js)
   parts: listOf(text), // a post Discord split: its further parts (a Sergeant-at-Arms report)
   // a run's id is its own: the page names a run by it (DocketCard) and a draft matches runs by it (draft.js)
-  runs: (v) => {
-    const ids = Array.isArray(v) ? v.map((x) => x?.id).filter((id) => id != null) : []
-    return (
-      listOf(shape({ t: text, d: date, u: text, m: TICKS, l: TEXTS, note: text, id: text, map: text, cls: text, ll: RUN_KILLS }))(v) &&
-      new Set(ids).size === ids.length
-    )
-  },
+  runs: ownIds({ t: text, d: date, u: text, m: TICKS, l: TEXTS, note: text, id: text, map: text, cls: text, ll: RUN_KILLS }),
   mb: listOf(shape({ w: text, c: text, u: text, ops: listOf(shape({ m: count, c: text, u: text })) })),
   byCls: mapOf(shape({ m: TICKS, l: TEXTS, team: text })),
 }
@@ -68,7 +67,7 @@ const OWN = {
   _me: ['Settings', { co: text, coSince: date, applicant: text, thread: text, tables: listOf(shape({ n: text, u: text, for: text })) }],
   _dm: [
     'Draconis Medals',
-    { c: mapOf(textOrNumber), w: listOf(textOrNumber), h: listOf(shape({ y: textOrNumber, mo: text, p: textOrNumber, u: text, x: text })) },
+    { c: mapOf(textOrNumber), w: listOf(textOrNumber), h: ownIds({ id: text, y: textOrNumber, mo: text, p: textOrNumber, u: text, x: text }) },
   ],
   _sr: [
     'Service Record',
@@ -86,6 +85,7 @@ const FIELD = {
   co: 'company',
   note: 'note',
   post: 'report link',
+  posts: 'granted posts', // a medal card's as a draft has them (byHand in rules.js)
   u: 'report link',
   rn: 'names',
   mn: 'operation brothers',

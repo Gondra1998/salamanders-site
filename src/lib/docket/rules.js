@@ -15,6 +15,110 @@ import { isLink, REPORTS } from './links.js'
 export const ALL = CATS.flatMap((c) => c[2].flatMap((s) => s[2]))
 export const BY = Object.fromEntries(ALL.map((a) => [a.k, a]))
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+// The Draconis medals, highest first, by the points a month needs.
+export const MEDALS = [
+  [100, 'Infinitus'],
+  [80, 'Aureum'],
+  [60, 'Argentum'],
+  [40, 'Aes'],
+  [20, 'Cuprum'],
+]
+/**
+ * The months of a medal history as the page keeps them: year and points as text (an import may bring numbers), and each with an id of its
+ * own, by which it stays the same entry though its month is corrected or another goes (Codex 21 and 22, 2026-12-31). One without, imported
+ * or from before, gets it from its month, year and place, so that every device gives it the same.
+ */
+export function plainMonths(h) {
+  const ids = new Set(h.map((r) => r?.id))
+  return h.map((r) => {
+    const out = { ...r, y: String(r?.y ?? ''), p: String(r?.p ?? '') }
+    for (let j = 0; !out.id; j++) {
+      const id = `${out.mo} ${out.y} ${j}`
+      if (!ids.has(id)) ids.add((out.id = id))
+    }
+    return out
+  })
+}
+/** The months of a medal history (_dm.h) in their order. */
+export const medalRows = (h) => [...(Array.isArray(h) ? h : [])].sort((a, b) => (+a.y || 0) - (+b.y || 0) || MONTHS.indexOf(a.mo) - MONTHS.indexOf(b.mo))
+/** What the medal cards say of a history: { item key: { n, cl_n } }, how often and each month's post. */
+export function medalCounts(h) {
+  const rows = medalRows(h)
+  const medalOf = (p) => MEDALS.find(([min]) => (parseInt(p, 10) || 0) >= min)?.[1]
+  return Object.fromEntries(
+    MEDALS.map(([, n]) => {
+      const own = rows.filter((r) => medalOf(r.p) === n)
+      return ['dm' + n, { n: own.length, cl_n: Object.fromEntries(own.map((r, j) => [j, (r.u || '').trim()]).filter((x) => x[1])) }]
+    }),
+  )
+}
+/** Whether a history holds a medal: then it alone counts the medal cards, else they may be counted by hand. */
+export const hasMedal = (h) => Object.values(medalCounts(h)).some((x) => x.n)
+export const MEDAL_CARDS = new Set(MEDALS.map(([, n]) => 'dm' + n))
+/** The posts of the months of some histories: any other link on a medal card was entered there by hand. */
+export const monthPosts = (...histories) => new Set(histories.flatMap((h) => medalRows(h).map((r) => (r.u || '').trim())))
+/**
+ * A record with its medal cards as entered by hand: { n, posts: { link: true } } and whatever else a card holds, without what the history
+ * (h) counts there, its number and its months' posts. A card with nothing of its own is left out.
+ */
+export function byHand(record, h = record?._dm?.h) {
+  const out = { ...record }
+  const [counted, months] = [hasMedal(h), monthPosts(h)]
+  for (const k of MEDAL_CARDS) {
+    if (!out[k]) continue
+    const { n, cl_n, ...rest } = out[k]
+    const posts = slotsOf(cl_n)
+      .map((i) => cl_n[i].trim())
+      .filter((u) => !counted || !months.has(u))
+    out[k] = { ...rest, ...(!counted && n !== 0 && { n }), ...(posts.length && { posts: Object.fromEntries(posts.map((u) => [u, true])) }) }
+    if (!Object.values(out[k]).some((v) => v !== undefined)) delete out[k]
+  }
+  return out
+}
+/**
+ * The one rule for the medal cards: once the history holds a medal, or held one before (an earlier history), they say what it counts;
+ * else they are counted by hand, and stay. A post entered by hand goes with neither: it keeps a place no month's post takes, until it
+ * is entered at its month or taken out (Codex 13 and 14, 2026-12-30).
+ */
+export function bindMedals(record, before = record._dm?.h) {
+  if ([record._dm?.h, before].some(hasMedal)) writeMedals(record, byHand(record, before))
+}
+/** Writes the medal cards from what was entered by hand (byHand) and what the record's history counts, where they say otherwise. */
+export function writeMedals(record, hand) {
+  const counted = hasMedal(record._dm?.h)
+  const months = monthPosts(record._dm?.h)
+  for (const [k, { n, cl_n }] of Object.entries(medalCounts(record._dm?.h))) {
+    const { n: own = 0, posts = {}, ...rest } = hand[k] ?? {}
+    let i = 0
+    for (const u of Object.keys(posts)) {
+      if (counted && months.has(u)) continue
+      while (cl_n[i]) i++
+      cl_n[i] = u
+    }
+    const to = { ...rest, n: counted ? n : own, cl_n }
+    // counted by hand, a post may stand at any place: only what it says matters
+    const says = ({ n, cl_n, ...x } = {}) =>
+      JSON.stringify([
+        n || 0,
+        counted
+          ? { ...cl_n }
+          : slotsOf(cl_n)
+              .map((j) => cl_n[j].trim())
+              .sort(),
+        x,
+      ])
+    if (says(record[k]) !== says(to)) record[k] = to
+  }
+}
+/** The Siege runs an older report still holds as counters (c), each as the wave it reached. */
+export const OLD_WAVES = [
+  ['s25', 25],
+  ['s20', 20],
+  ['s15', 15],
+  ['s10', 10],
+  ['s5', 5],
+]
+export const oldWaves = (c) => OLD_WAVES.flatMap(([k, wave]) => Array(Math.min(Math.max(parseInt(c?.[k], 10) || 0, 0), 99)).fill(wave))
 const EMPTY = Object.freeze({})
 
 // The way up the ranks: a rank's line "Previous rank: X · …" names the one before it.

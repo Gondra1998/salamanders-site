@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { getDocketRecord, putDocketRecord } from '../../lib/buildsApi'
 import { useDocket } from '../../stores/docket'
 import DocketDraconis from './DocketDraconis.vue'
 
@@ -34,6 +35,22 @@ describe('DocketDraconis', () => {
     expect(w.find('.dm-msg').text()).toContain('Updated')
   })
 
+  // Codex, 2026-12-30: the import takes a year as a number, and the month was then added a second time
+  it('knows a month whose year was imported as a number: updated, one year, named as a twin', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 6, 15), toFake: ['Date'] })
+    const L = 'https://discord.com/channels/1/2/3'
+    const row = (y, p) => ({ y, mo: 'July', p, u: L, x: '' })
+    docket.record = { _dm: { month: 'July', h: [row(2026, 45)] } }
+    docket.mutate((en) => (en.DM().c[docket.engine.DSTATS[0][0]] = 50))
+    const w = mount(DocketDraconis)
+    await w.findAll('button').find((b) => b.text() === 'Record granted medal').trigger('click')
+    expect(w.find('.dm-msg').text()).toContain('Updated')
+    expect(docket.record._dm.h).toEqual([{ id: 'July 2026 0', ...row('2026', String(docket.engine.dmCalc(docket.engine.DM()).total)) }])
+    docket.record = { _dm: { h: [row('2026', '45'), row(2026, 63)] } }
+    expect(docket.engine.dmYears().map(([y, rs]) => [y, rs.length])).toEqual([['2026', 2]])
+    vi.useRealTimers()
+  })
+
   it('shows a month as one line, its fields only after Edit; a month added opens at once', async () => {
     docket.record = { _dm: { h: [{ y: '2026', mo: 'January', p: '63', u: 'https://discord.com/channels/1/2/3', x: '' }] } }
     const w = mount(DocketDraconis, { attachTo: document.body, props: { view: 'history' } })
@@ -52,7 +69,7 @@ describe('DocketDraconis', () => {
   })
 
   it('shows four views as tabs, arrow keys moving between them; the medals and the rules count from the same tiers', async () => {
-    docket.record = { _dm: { h: [{ y: '2026', mo: 'January', p: '63', u: '', x: '' }, { y: '2026', mo: 'February', p: '105', u: '', x: '' }] } }
+    docket.adopt({ _dm: { h: [{ y: '2026', mo: 'January', p: '63', u: '', x: '' }, { y: '2026', mo: 'February', p: '105', u: '', x: '' }] } }, 1)
     const w = mount(DocketDraconis, { attachTo: document.body })
     const tabs = () => w.findAll('[role="tab"]')
     expect(tabs().map((t) => [t.text(), t.attributes('aria-selected')])).toEqual([
@@ -85,6 +102,65 @@ describe('DocketDraconis', () => {
       'Aureum Draconis80–99 pts',
       'Infinitus Draconis100+ pts',
     ])
+    w.unmount()
+  })
+
+  // Codex 13, 2026-12-30: a note at a month without points took two medals counted by hand and their post; the overview said 0 medals
+  it('leaves medals counted by hand alone while the history holds none, and says how many there are', async () => {
+    const byHand = { n: 2, cl_n: { 0: 'https://discord.com/channels/1/3/7' } }
+    docket.record = { dmCuprum: { ...byHand } }
+    const w = mount(DocketDraconis, { attachTo: document.body, props: { view: 'medals' } })
+    const said = () => [w.find('.dm-tier b').text(), w.find('.dm-earned .dm-sub').text()]
+    expect(said()).toEqual(['Cuprum ×2', '2 medals · 1 of 5 tiers'])
+    await w.setProps({ view: 'history' })
+    await w.findAll('button').find((b) => b.text() === 'Add month').trigger('click')
+    await w.vm.$nextTick()
+    const field = (x) => w.findAll('.dm-edit label').find((l) => l.text().startsWith(x)).find('input')
+    await field('Note').setValue('a note')
+    expect([docket.record._dm.h[0].x, docket.record.dmCuprum]).toEqual(['a note', byHand])
+    await field('Granted points').setValue('45')
+    expect([docket.record.dmCuprum, docket.record.dmAes.n]).toEqual([{ ...byHand, n: 0 }, 1]) // the first medal: from here on it counts them
+    await w.setProps({ view: 'medals' })
+    expect(said()).toEqual(['Cuprum ×0', '1 medal · 1 of 5 tiers'])
+    w.unmount()
+  })
+
+  // Codex 23, 2026-12-31: the month typed at was gone with the other device's record, the next one took its place under the cursor, and
+  // what was typed on was saved there
+  it.each(['its own month', 'another month'])('never lets typing go on in another month when a conflict took out %s', async (gone) => {
+    const month = (mo) => ({ id: mo, y: '2026', mo, p: '25', u: '', x: '' })
+    const h = ['January', 'February', 'March'].map(month)
+    docket.adopt({ _dm: { h } }, 1)
+    const w = mount(DocketDraconis, { attachTo: document.body, props: { view: 'history' } })
+    await w.findAll('.dm-editbtn').find((b) => b.attributes('aria-label') === 'Edit February 2026').trigger('click')
+    const note = () => w.findAll('.dm-edit label').find((l) => l.text().startsWith('Note'))?.find('input').element
+    let refuse
+    putDocketRecord.mockReturnValueOnce(new Promise((_, no) => (refuse = no)))
+    getDocketRecord.mockResolvedValue(null)
+    docket.edit('mors', (x) => (x.pin = true))
+    const saving = docket.flush()
+    await w.vm.$nextTick()
+    const typed = note()
+    typed.focus()
+    typed.value = 'Tactical'
+    typed.dispatchEvent(new Event('input', { bubbles: true }))
+    const left = h.filter((r) => r.mo !== (gone === 'its own month' ? 'February' : 'January'))
+    refuse(Object.assign(new Error('no'), { status: 409, body: { record: { _dm: { h: left } }, version: 2 } }))
+    await saving
+    await w.vm.$nextTick()
+    const at = document.activeElement
+    if (gone === 'its own month') expect([at, note()]).toEqual([document.body, undefined])
+    else expect([at === typed, note() === typed]).toEqual([true, true]) // moved up a place: the same month, the same field
+    if (at.matches('input')) {
+      at.value += ' on'
+      at.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    expect(docket.record._dm.h.filter((r) => r.mo !== 'February').every((r) => r.x === '')).toBe(true)
+    // what was typed waits in the draft; put back, the month is there again, its fields open
+    expect(docket.draft.changes._dm.mine.h.find((r) => r.mo === 'February').x).toBe('Tactical')
+    docket.restoreDraft()
+    await w.vm.$nextTick()
+    expect([docket.record._dm.h.find((r) => r.mo === 'February').x, note().value]).toEqual(['Tactical', 'Tactical'])
     w.unmount()
   })
 

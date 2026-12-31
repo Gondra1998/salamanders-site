@@ -37,7 +37,7 @@ const FOR_NAME = Object.fromEntries([['_dm', 'Draconis Medal application'], ...T
 const fresh = ref(-1)
 const editTables = (fn) =>
   docket.edit('_me', (m) => {
-    m.tables = (m.tables || []).map((t) => ({ ...t }))
+    m.tables ||= [] // changed in place: a table typed in stays the one a Hold to remove began on
     fn(m.tables)
     if (!m.tables.length) delete m.tables
   })
@@ -176,7 +176,7 @@ const honours = () =>
         Links to your own tables in Discord, such as your Draconis Medal table or an Irae tracker. The post for the card you pick links back to it with “Return
         to [name](link)”.
       </p>
-      <details v-for="(t, i) in tables" :key="i" class="dk-table" :open="i === fresh">
+      <details v-for="(t, i) in tables" :key="i" class="dk-table" data-by-place :open="i === fresh">
         <summary>
           <b>{{ t.n || `Table ${i + 1}` }}</b>
           ·
@@ -205,7 +205,7 @@ const honours = () =>
               </optgroup>
             </select>
           </label>
-          <DocketHold :aria-label="`Hold to remove ${t.n || 'this table'}`" @done="removeTable(i)">Hold to remove</DocketHold>
+          <DocketHold :of="t" :aria-label="`Hold to remove ${t.n || 'this table'}`" @done="removeTable(i)">Hold to remove</DocketHold>
         </div>
       </details>
       <div class="dk-actions">

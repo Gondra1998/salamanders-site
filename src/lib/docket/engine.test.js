@@ -878,6 +878,10 @@ describe('Company Dragonguard trackers', () => {
     expect(post).toContain(`[Complete Siege Wave 25 on Absolute difficulty with one team, which may be one of the three above.](${L(8)})`)
     expect(post).toContain(`>   - :Co4thBranded: [Eternal War](${L(4)}) — <@1> & <@2>`) // under its row, whose text it is not
 
+    // Codex, 2026-12-30: one report on two of a team's operations proves one: the card waits for the other's
+    const doubled = { ...ready, dgTeam2: { ...team(2), l: { ...team(2).l, 5: L(200) } } }
+    expect(nextStep(BY.dragonguard, docketOf(doubled))).toMatchObject({ text: 'Complete the report: Dragonguard Team 2', at: 'in:dgTeam2:l-5' })
+
     // Codex review 2026-12-19, second round. 2: older ticks by hand on the team and Siege rows, nothing in the trackers: they
     // stay and count, but the card waits for the reports the post lists
     const old = { ...base, dragonguard: { r: { 2: true, 3: true, 4: true, 5: true, 6: true, 7: true, 8: true, 10: true }, rl: { 8: L(8) } } }

@@ -8,8 +8,12 @@ vi.mock('../lib/buildsApi', () => ({
   getDocketReference: vi.fn(),
   putDocketRecord: vi.fn(),
 }))
-vi.mock('./auth', () => ({ useAuth: () => ({ token: 'invented-token' }) }))
+vi.mock('../lib/rosterApi', () => ({ getRoster: vi.fn(async () => { throw new Error('no roster') }), getInfirmary: vi.fn() }))
+vi.mock('./auth', () => ({ useAuth: vi.fn(() => ({ token: 'invented-token' })) }))
+import { mount } from '@vue/test-utils'
 import { getDocketRecord, getDocketReference, putDocketRecord } from '../lib/buildsApi'
+import DocketTeam from '../components/docket/DocketTeam.vue'
+import { useAuth } from './auth'
 import { useDocket } from './docket'
 
 // Invented data only. A field gives its value when left: a 409 must not take what is typed in it before that.
@@ -77,6 +81,67 @@ describe('a conflict while a field is typed in', () => {
     await d.flush()
     expect(sent).toBe(1)
     field.remove()
+  })
+})
+
+// Codex, 2026-12-30: refused for the sign-in, the page takes its fields away, and what was typed went with them
+describe('a save refused for the sign-in while a field is typed in', () => {
+  it.each([[401, 'signin'], [403, 'denied']])('keeps what is typed on a %i, in the record and in the tab', async (status, state) => {
+    getDocketRecord.mockResolvedValue({ record: { mors: { note: 'Old' } }, version: 2, me })
+    const d = useDocket()
+    await d.load()
+    const field = Object.assign(document.createElement('input'), { value: 'Old' })
+    field.addEventListener('change', () => d.edit('mors', (x) => (x.note = field.value)))
+    // the team field keeps its name apart until it is left (DocketTeam)
+    field.addEventListener('blur', () => d.edit('mors', (x) => (x.team = '@a')))
+    document.body.append(field)
+    putDocketRecord.mockRejectedValueOnce(refusal(status))
+    d.edit('mors', (x) => (x.pin = true))
+    field.focus()
+    field.value = 'Tactical'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await d.flush()
+    const typed = { note: 'Tactical', pin: true, team: '@a' }
+    expect([d.status, d.save, d.record.mors]).toEqual([state, 'error', typed])
+    expect(JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage)[0])).unsaved.mors.mine).toEqual(typed)
+    field.remove()
+    await d.load() // signed in again: it goes out
+    expect([d.status, putDocketRecord.mock.calls.at(-1)[1].mors]).toEqual(['ready', typed])
+  })
+
+  // Codex 10, 2026-12-30: the hidden tab had given the field's value, and the name the team field keeps apart was not asked for again
+  it.each([[401, 'hidden'], [403, 'hidden'], [401, 'a conflict'], [403, 'a conflict']])('keeps a team name on a %i after %s', async (status, first) => {
+    useAuth.mockReturnValue({ token: 'invented-token', member: null })
+    getDocketRecord.mockResolvedValue({ record: {}, version: 2, me })
+    const d = useDocket()
+    await d.load()
+    const w = mount(DocketTeam, { props: { value: '', label: 'Team', onChange: (v) => d.edit('mors', (x) => (x.team = v)) }, attachTo: document.body })
+    const field = w.find('input').element
+    field.focus()
+    let refuse
+    if (first === 'hidden') putDocketRecord.mockReturnValueOnce(new Promise((_, no) => (refuse = no)))
+    else putDocketRecord.mockRejectedValueOnce(refusal(409, { record: {}, version: 3 }))
+    d.edit('mors', (x) => (x.pin = true))
+    const saving = d.flush()
+    field.value = 'Test Brother'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    if (first === 'hidden') {
+      d.flush(true)
+      expect(d.record.mors.team).toBe('Test Brother') // the tab may be closed, too
+      refuse(refusal(status))
+      await saving
+    } else {
+      await saving
+      expect(d.record.mors?.team).toBeUndefined() // the card stays, and so does the name in its field
+      putDocketRecord.mockRejectedValueOnce(refusal(status))
+      d.edit('mors', (x) => (x.note = 'a'))
+      await d.flush()
+    }
+    expect([d.status, d.record.mors.team]).toEqual([status === 401 ? 'signin' : 'denied', 'Test Brother'])
+    expect(JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage)[0])).unsaved.mors.mine.team).toBe('Test Brother')
+    w.unmount()
+    await d.load()
+    expect(putDocketRecord.mock.calls.at(-1)[1].mors.team).toBe('Test Brother')
   })
 })
 

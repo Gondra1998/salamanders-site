@@ -1,12 +1,24 @@
 import { defineStore } from 'pinia'
 import { getDocketEarned, getDocketRecord, getDocketReference, putDocketRecord } from '../lib/buildsApi'
 import { CATS } from '../lib/docket/catalogue'
-import { ALL, bindApplicant, bindCompany, bindDeathwatch, bindLinkTicks, bindNitro, bindRoleRanks, createRules, provenBy, roleRanks } from '../lib/docket/rules'
+import {
+  ALL,
+  bindApplicant,
+  bindCompany,
+  bindDeathwatch,
+  bindLinkTicks,
+  bindMedals,
+  bindNitro,
+  bindRoleRanks,
+  createRules,
+  provenBy,
+  roleRanks,
+} from '../lib/docket/rules'
 import { createEngine } from '../lib/docket/engine'
 import { LINKS } from '../lib/docket/links'
 import { FOREIGN } from '../lib/docket/discord'
 import { MAX_SAVE_BYTES, saveBytes } from '../lib/docket/backup'
-import { isScored, oneSave, putChanges, same, saysSame, settle, withUndone } from '../lib/docket/draft'
+import { asPut, isScored, oneSave, putChanges, same, saysSame, settle, withUndone } from '../lib/docket/draft'
 import { memberFinder } from '../lib/docket/team'
 import { useAuth } from './auth'
 import { useRoster } from './roster'
@@ -40,14 +52,25 @@ let reading = 0 // that time, while its answer is still to come
 // and the focus stays. Only where something was typed since it last gave its value (input fires on typing, not when the page
 // sets a value): a field only clicked into would put its old value over another device's. Not a tick or a select: their
 // change is no typing, and a handler may take it as a press.
-// shortcut: the team field (DocketTeam) keeps its typed name apart and adds it when left, so it waits in the field instead.
+// The team field (DocketTeam) keeps its typed name apart and adds it when left (blur): gone, for a page hidden, closed or about to take
+// its fields away. Whether its value was given before says nothing of that name (Codex 10, 2026-12-30). After a conflict the page
+// stays, and the name waits in the field.
+// In a list whose entries are known by their place alone (data-by-place) another entry may stand under the cursor after a conflict, or
+// once one is emptied, and take what is typed on (Codex, 2026-12-31): there the field is left, by blur() as by hand; the events it did not
+// bring, as in a window behind another, are sent after it.
 const typedIn = new WeakSet()
 globalThis.document?.addEventListener('input', (e) => typedIn.add(e.target), true)
 globalThis.document?.addEventListener('change', (e) => typedIn.delete(e.target), true)
-function commitTyped() {
+function commitTyped(gone = false) {
   const el = globalThis.document?.activeElement
-  if (typedIn.has(el) && el.matches('textarea, input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=submit])'))
-    el.dispatchEvent(new Event('change', { bubbles: true }))
+  const placed = !!el?.closest('[data-by-place]') && (!gone || typedIn.has(el))
+  if (placed) {
+    el.blur()
+    globalThis.getSelection?.()?.removeAllRanges() // Edge keeps it in the field, and text put in without a key (dictation) goes there
+  }
+  if (!el?.matches('textarea, input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=submit])')) return
+  if (typedIn.has(el)) el.dispatchEvent(new Event('change', { bubbles: true }))
+  if (gone || placed) el.dispatchEvent(new Event('blur'))
 }
 
 // The drafts also live in the tab's storage, by account, until they are saved or left out: the page may be read again, and
@@ -114,6 +137,12 @@ const initial = () => ({
 
 const failure = (err) => (err?.status === 401 ? 'signin' : err?.status === 403 ? 'denied' : 'unavailable')
 const copy = (v) => JSON.parse(JSON.stringify(v))
+// A record coming in, without its null fields: the page never writes one, an import may (backup.js), and to a draft null is a value it
+// is unsure of (oneSave), so that what another device put there was gone (Codex 15, 2026-12-30)
+const withoutNulls = (v) =>
+  JSON.parse(JSON.stringify(v), function (_, x) {
+    return x === null && !Array.isArray(this) ? undefined : x
+  })
 const accountId = () => useAuth().member?.id ?? null
 
 export const useDocket = defineStore('docket', {
@@ -233,11 +262,15 @@ export const useDocket = defineStore('docket', {
       if (JSON.stringify(this.record) !== before) this.touched()
     },
 
-    /** Takes a record as the server has it; right after a conflict nothing is corrected, and nothing saved by itself. */
+    /**
+     * Takes a record as the server has it; right after a conflict nothing is corrected, and nothing saved by itself. Only its medal cards
+     * are shown as its history counts them, and go out so with the next save (Codex 14).
+     */
     adopt(record, version) {
-      this.record = record && typeof record === 'object' ? record : {}
+      this.record = record && typeof record === 'object' ? withoutNulls(record) : {}
       this.version = Number.isSafeInteger(version) ? version : 0
       this.base = JSON.stringify(this.record)
+      bindMedals(this.record)
       this.sent = []
       this.unsaved = null
       this.putBack = []
@@ -296,7 +329,8 @@ export const useDocket = defineStore('docket', {
      */
     offer(drafts, server = this.record) {
       let ahead = this.record // with the drafts so far
-      this.drafts = drafts.filter(({ changes }) => {
+      const met = drafts.map((d) => ({ ...d, changes: asPut(this.record, d.changes, true) }))
+      this.drafts = met.filter(({ changes }) => {
         const tells = [this.record, server, ahead].some((from) => {
           const { record, clashes } = this.withChanges(changes, from)
           return clashes.length || !saysSame(record, from)
@@ -310,7 +344,8 @@ export const useDocket = defineStore('docket', {
     /** Puts the draft's changes into the record, as one change that Undo takes back. */
     restoreDraft() {
       if (!this.draft || this.status !== 'ready') return
-      const [draft, ...rest] = this.drafts
+      const [waiting, ...rest] = this.drafts
+      const draft = { ...waiting, changes: asPut(this.record, waiting.changes) }
       const { undo } = this
       this.change(() => (this.record = copy(this.withChanges(draft.changes).record)))
       if (this.undo !== undo) this.putBack.push({ draft, before: this.undo.at(-1) })
@@ -326,6 +361,7 @@ export const useDocket = defineStore('docket', {
     },
 
     bindRoles(record = this.record) {
+      bindMedals(record)
       bindApplicant(record, useAuth().member?.id)
       bindNitro(record, useAuth().member?.premiumType)
       if (this.stale) return // the sign-in above is known all the same
@@ -370,6 +406,7 @@ export const useDocket = defineStore('docket', {
       this.change(() => {
         const record = copy(this.record)
         out = fn(createEngine({ record, emoji: this.emoji, links: this.links, roles: this.roles, find: this.find }))
+        bindMedals(record, this.record._dm?.h) // the last medal taken out of the history counts there too
         this.record = record
       })
       return out
@@ -385,7 +422,7 @@ export const useDocket = defineStore('docket', {
         if (!reading) this.readRoles()
         return false
       }
-      const next = copy(record)
+      const next = withoutNulls(record)
       this.bindRoles(next) // as it would be saved
       bindLinkTicks(next, Object.keys(next)) // as change() then makes it: its ticks count in the size (Codex, 2026-12-25)
       // a save without an answer yet may make the version one more, and a digit longer, before this one goes out
@@ -418,7 +455,7 @@ export const useDocket = defineStore('docket', {
      * 2026-12-29: it was lost, and the page said Saved). Never on the timer, which would take a field while it is typed in.
      */
     flush(leaving = false) {
-      if (leaving) commitTyped()
+      if (leaving) commitTyped(true)
       clearTimeout(timer)
       timer = null
       if (inFlight) return inFlight // it goes on until nothing is pending
@@ -480,13 +517,18 @@ export const useDocket = defineStore('docket', {
             if (this.status === 'ready') this.readRoles() // else load() is about to read all of it
             return
           }
+          const barred = err?.status === 401 || err?.status === 403
+          if (barred) {
+            commitTyped(true) // the page takes its fields away now, and what is typed went with them (Codex, 2026-12-30)
+            clearTimeout(timer) // no retry: signing in again sends it (load)
+          }
           const changed = this.save === 'pending' // meanwhile: that change retries
           this.save = err?.status === 413 ? 'large' : 'error'
           if (this.save === 'large') {
             this.sent = this.sent.slice(0, -1) // refused as it came: the server cannot have it
             this.keepUnsaved()
           }
-          if (err?.status === 401 || err?.status === 403) this.status = failure(err)
+          if (barred) this.status = failure(err)
           else if (changed) this.touched()
           return
         }

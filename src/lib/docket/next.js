@@ -77,6 +77,9 @@ function gapOf(list, docket, x) {
   if (b.team && !fullTeam(b, s, docket)) return 'team'
   const op = msOf(b).find((i) => !s.m?.[i])
   if (op !== undefined) return opAt(b, op)
+  // one report on two of its operations proves one of them (opTwins; Codex, 2026-12-30): the other's field
+  const [twin] = opTwins(b, s).keys()
+  if (twin !== undefined) return 'l-' + twin
   // a row of matches is whole with its reports (a tick is not needed there); any other row is met
   const whole = (x, j) => (x.links ? postsIn(x, engine.rowLinks(b.k, j)) >= x.links : rules.rOn(b, j))
   const i = (b.req || []).findIndex((x, j) => !whole(asReq(x), j))

@@ -789,6 +789,30 @@ describe('DocketCard', () => {
     expect(w.find('.dk-state').text()).toContain('Earned')
   })
 
+  // Codex 11, 2026-12-30: once the history holds a medal it alone counts them ("Counted from your medal history")
+  it('counts a Draconis medal by hand only while the history holds none', () => {
+    const h = (p) => ({ _dm: { h: [{ y: '2026', mo: 'January', p, u: LINK, x: '' }] }, dmCuprum: { n: 1, cl_n: { 0: LINK } } })
+    const shown = (k) => { const w = card(k, true); return [w.find('.dk-count-n').text(), w.findAll('.dk-count button').length, w.find('.dk-ctr-links').exists()] }
+    docket.record = h('25')
+    expect(shown('dmCuprum')).toEqual(['1', 0, false])
+    docket.record = h('') // a month without its points yet
+    expect(shown('dmCuprum')).toEqual(['1', 2, true])
+    docket.record = { ...h('25'), xenosbane: { n: 1 } }
+    expect(shown('xenosbane')[1]).toBe(2) // any other counted card as before
+  })
+
+  // Codex 14, 2026-12-30: a post entered by hand before the history counted is not lost with the count
+  it('shows a medal’s post that no month of the history has, until it is taken out', async () => {
+    const own = LINK + '7'
+    docket.adopt({ _dm: { h: [{ y: '2026', mo: 'January', p: '25', u: LINK, x: '' }] }, dmCuprum: { n: 3, cl_n: { 0: own, 1: LINK } } }, 1)
+    const w = card('dmCuprum', true)
+    const fields = () => w.findAll('.dk-ctr-links .dk-field input').map((i) => i.element.value)
+    expect([w.find('.dk-count-n').text(), fields(), w.find('.dk-ctr-links').text()]).toEqual(['1', [own], expect.stringContaining('no month of your medal history')])
+    await w.find('.dk-ctr-links .dk-field input').setValue('')
+    await w.vm.$nextTick()
+    expect([docket.record.dmCuprum, w.find('.dk-ctr-links').exists()]).toEqual([{ n: 1, cl_n: { 0: LINK } }, false])
+  })
+
   it('shows the notes field only for a note an older record has: it can be changed, and is dropped when emptied', async () => {
     expect(card('numquam', true).find('.dk-field.wide').exists()).toBe(false)
     docket.record = { numquam: { note: 'old' } }
@@ -1360,6 +1384,23 @@ describe('DocketCard', () => {
       expect(docket.record.irae.runs).toHaveLength(4)
     })
 
+    // Codex, 2026-12-30: progress counted 12 of 13, and the run was filed and the card earned without a word
+    it('asks where one report stands on two operations, for a run and for Earned', async () => {
+      const at = Object.keys(MISSIONS).map(Number)
+      const record = () => ({ irae: { team: '@a', m: Object.fromEntries(at.map((i) => [i, true])), l: Object.fromEntries(at.map((i) => [i, L + '/' + (i === 5 ? 2 : i)])) } })
+      for (const press1 of [(w) => press(w, 'Save current run'), (w) => w.find('.dk-earn input').setValue(true)]) {
+        docket.record = record()
+        const w = card('irae', true)
+        await press1(w)
+        expect(w.findAll('.dk-ask li').map((x) => x.text())).toEqual([`${MISSIONS[5][0]}: same report as ${MISSIONS[2][0]}`])
+        expect([docket.record.irae.on, docket.record.irae.runs]).toEqual([undefined, undefined])
+      }
+      docket.record = record()
+      docket.record.irae.l[5] = L + '/5' // its own report: nothing to ask
+      await press(card('irae', true), 'Save current run')
+      expect([docket.record.irae.on, docket.record.irae.runs.length]).toEqual([true, 1])
+    })
+
     it('names a report link not finished, earns nothing, and Go back leads to it', async () => {
       docket.record = { irae: { l: { 4: 'pending' } } }
       const w = mount(DocketCard, { props: { item: BY.irae, open: true }, attachTo: document.body, global: { stubs: { RouterLink: true } } })
@@ -1375,7 +1416,7 @@ describe('DocketCard', () => {
 
     it('names a report link not finished when Earned files the first run, and marks an untouched card at once', async () => {
       const all = Object.fromEntries(MISSIONS.map((_, i) => [i, true]))
-      const links = Object.fromEntries(MISSIONS.map((_, i) => [i, L]))
+      const links = Object.fromEntries(MISSIONS.map((_, i) => [i, L + i])) // each its own: one on all proves one
       docket.record = { irae: { team: '@a, @b', m: all, l: { ...links, 4: 'https://' } } }
       const w = card('irae', true)
       await w.find('.dk-earn input').setValue(true)
@@ -2454,7 +2495,7 @@ const SELF = [
   ['either of two, the rank', 'apoVault', 0, { rkApothecary: { on: true } }, 'rkApothecary', 'Ticked by your rank'],
   ['either of two, the time in a rank', 'apoVault', 0, { rkHelixAdept: { on: true, date: '2020-01-01' } }, 'rkHelixAdept', 'Ticked by the Held since date of your rank'],
   ['the time in the company', 'rkCompanyVeteran', 0, { _me: { co: 'co3', coSince: '2020-01-01' } }, '_me', 'Ticked by your company date in Settings'],
-  ['the Draconis history', 'rkLieutenant', 0, { _dm: { h: [{ mo: 'January', y: '2020', p: '40' }] } }, '_dm', 'Ticked by your Draconis Medal history'],
+  ['the Draconis history', 'rkLieutenant', 0, { _dm: { h: [{ mo: 'January', y: '2020', p: '40' }] }, dmAes: { n: 1, cl_n: {} } }, '_dm', 'Ticked by your Draconis Medal history'],
   ['accolades of a category', 'rkSergeant', BY.rkSergeant.req.findIndex((x) => x.cat), { _me: { co: 'co4' }, [CO4]: { on: true } }, CO4, 'Ticked by your earned accolades'],
   ["a team's tracker", 'dragonguard', 2, { dgTeam1: { on: true } }, 'dgTeam1', 'Ticked by its trackers below, once each is marked completed'],
   ['how often another was earned', 'art7', 0, { xenosbane: { n: 1 } }, 'xenosbane', 'Ticked by another of your cards'],

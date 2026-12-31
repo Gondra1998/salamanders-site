@@ -479,8 +479,14 @@ watch(
 )
 
 // The post dialog: whatever a card, Settings or the Draconis tab asks to write.
-const post = ref({ title: '', hint: '', texts: [] })
+const NO_POST = { title: '', hint: '', texts: [] }
+const post = ref(NO_POST)
 const showPost = (p) => (post.value = p)
+// It stands beside the gate, so it shuts with it: signed out, refused, or another account, nobody reads the text on (Codex, 2026-12-30).
+watch(
+  () => docket.status === 'ready' && docket.owner,
+  () => showPost(NO_POST),
+)
 
 // Undo shows for a few seconds after each change (Ctrl+Z works all along).
 const undoShown = ref(false)
@@ -745,7 +751,7 @@ const signIn = () => auth.signIn({ returnTo: route.fullPath })
       </div>
     </template>
 
-    <DocketPost :title="post.title" :hint="post.hint" :texts="post.texts" @close="post = { title: '', hint: '', texts: [] }" />
+    <DocketPost :title="post.title" :hint="post.hint" :texts="post.texts" @close="showPost(NO_POST)" />
   </section>
 </template>
 

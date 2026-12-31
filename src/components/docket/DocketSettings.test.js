@@ -139,6 +139,7 @@ describe('DocketSettings', () => {
       ['a requirement tick that is a word', { _docket: 1, rkCompanyAncient: { r: { 6: 'false' } } }, 'Company Ancient'],
       ['an operation tick that is a word', { _docket: 1, irae: { m: { 0: 'true' } } }, 'Irae Draconis'],
       ['a proctor tick that is an object', { _docket: 1, irae: { pr: { 0: {} } } }, 'Irae Draconis'],
+      ['two months with one id', { _docket: 1, _dm: { h: [{ id: 'a', mo: 'May' }, { id: 'a', mo: 'June' }] } }, 'Draconis Medals'],
       ['a run with a tick that is a word', { _docket: 1, irae: { runs: [{ m: { 0: 'false' } }] } }, 'Irae Draconis'],
       ['a class with a tick that is a word', { _docket: 1, irae: { byCls: { Tactical: { m: { 0: 'no' } } } } }, 'Irae Draconis'],
       ['a later version', { _docket: 2, irae: { on: true } }, 'version'],
@@ -205,7 +206,9 @@ describe('DocketSettings', () => {
     const w = settings({ numquam: { on: true } })
     await w.find('textarea[aria-label="Docket backup"]').setValue(JSON.stringify({ ...old, _docket: 1 }))
     await button(w, 'Restore backup').trigger('click')
-    expect(docket.record).toEqual(old) // whole, without the backup's mark
+    // whole, without the backup's mark; its March of 40 points is counted on the medal's card, which it left out (Codex 11, 2026-12-30)
+    // and a null is a field left out (Codex 15)
+    expect(docket.record).toEqual({ ...old, mors: { ...old.mors, r: {} }, dmAes: { n: 1, cl_n: {} } })
     expect(() => mount(DocketOverview)).not.toThrow()
     docket.undoLast()
     expect(docket.record).toEqual({ numquam: { on: true } })

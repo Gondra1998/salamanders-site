@@ -1,7 +1,10 @@
 // What a member changed and the server does not have yet, as { item key: { was, mine } }: the entry they started from and
 // the entry they made of it, either missing if there was none. With both, a change can be put into a record that another
 // device changed meanwhile: only the fields changed here go in. Pure.
-import { BY, linkTicks } from './rules.js'
+// The medal cards stand there as entered by hand alone (byHand in rules.js): what the medal history counts on them is no change of its
+// own, and is counted anew from the history as merged (putChanges). So a count by hand is never taken for a counted one, and a post is
+// known by itself, not by its place, which another device's month moves (Codex 8, 11, 16 and 17, 2026-12-30).
+import { BY, byHand, hasMedal, linkTicks, MEDAL_CARDS, OLD_WAVES, oldWaves, plainMonths, twinsOf, writeMedals } from './rules.js'
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // The database hands a record back with its keys in another order, so order does not count.
@@ -31,8 +34,9 @@ const byField = (all) => all.some(isObject) && all.every((v) => v === undefined 
 
 const changedKeys = (a, b) => keysOf(a, b).filter((k) => !same(a?.[k], b?.[k]))
 
+const differing = (base, record) => Object.fromEntries(changedKeys(base, record).map((k) => [k, { was: base[k], mine: record[k] }]))
 /** The entries in which `record` differs from `base`. */
-export const changesFrom = (base, record) => Object.fromEntries(changedKeys(base, record).map((k) => [k, { was: base[k], mine: record[k] }]))
+export const changesFrom = (base, record) => differing(byHand(base), byHand(record))
 
 /** What such changes touch, as [item key, field]; a contest row as [item key, 'rs', row]. */
 export const placesOf = (changes) =>
@@ -57,11 +61,88 @@ const pick = (v, fields) => Object.fromEntries(fields.filter((f) => v?.[f] !== u
 
 // a list as an object by position, for merge
 const byPlace = (v) => v && Object.fromEntries(v.map((x, i) => [i, x]))
+// the medal history's entries by their ids (plainMonths), never like a number: an object would put that first; null for what is no list
+const byId = (v) => (v === undefined || Array.isArray(v) ? Object.fromEntries((v ?? []).map((r) => ['#' + r.id, r])) : null)
+// The Draconis report as its page fills it in by itself (DM in engine.js): an imported number as text, a counter not there as 0, no
+// waves as an empty list, the Siege counters of before as waves (Codex 12). That is no change of the member's, so the sides are
+// compared in one form: else an old month went over the one another device had corrected (Codex 9, 2026-12-30). null: unsure (oneSave),
+// and stays so.
+function plainReport(d) {
+  if (!isObject(d)) return d
+  const out = { ...d }
+  const old = (k) => OLD_WAVES.some(([x]) => x === k)
+  if (isObject(d.c))
+    out.c = Object.fromEntries(
+      Object.entries(d.c)
+        .map(([k, v]) => [k, v === null ? v : Math.max(0, +v || 0)])
+        .filter(([k, v]) => v !== 0 && !old(k)),
+    )
+  if (Array.isArray(d.h)) out.h = plainMonths(d.h)
+  if (d.w === undefined || Array.isArray(d.w)) {
+    out.w = [...(d.w ?? []).map((v) => parseInt(v, 10)).filter((v) => v > 0), ...oldWaves(d.c)]
+    if (!out.w.length) delete out.w
+  }
+  return out
+}
 // a card's runs by their ids, in their order; null where one has none (an older run) or two share one: then nobody can tell
 // which run is which
 const runIds = (v) => {
   const ids = Array.isArray(v) && v.every((x) => typeof x?.id === 'string' && x.id) ? v.map((x) => x.id) : null
   return ids && new Set(ids).size === ids.length ? ids.join('\n') : null
+}
+
+// The medal history of the three sides, entry by entry: field by field where all three have it; one entered on both sides for the same
+// month, or taken out on one, goes whole. One medal a month: where only both sides together give a month its entries (two that met there, or
+// one with the month of one side and the year of the other), those have the month they have here, with a clash (Codex 21, 2026-12-31).
+const monthOf = (r) => r && r.mo + ' ' + r.y
+function history([w, m, n], path, clashes) {
+  m = metThere(w, m, n)
+  const out = { ...n }
+  for (const k of keysOf(w, m)) {
+    if (w[k] && m[k] && n[k]) out[k] = merge(w[k], m[k], n[k], [...path, k], clashes)
+    else if (!same(w[k], m[k])) {
+      if (!same(n[k], w[k]) && !same(n[k], m[k])) clashes.push([...path, k])
+      if (m[k]) out[k] = m[k]
+      else delete out[k]
+    }
+  }
+  const beside = (k) => Object.keys(out).filter((j) => monthOf(out[j]) === monthOf(out[k]))
+  const met = (k) => [m, n].every((v) => beside(k).some((j) => monthOf(v[j]) !== monthOf(out[j])))
+  // each turn gives at least one entry the month it has here, which may bring it beside another
+  for (let k; (k = Object.keys(out).find(met));) {
+    clashes.push([...path, k])
+    for (const j of beside(k)) {
+      if (m[j]) out[j] = { ...out[j], mo: m[j].mo, y: m[j].y }
+      else delete out[j]
+    }
+  }
+  return Object.values(out)
+}
+
+// Mine by their ids, but one new on both sides for the same month is the one there; sure: only with the same proof, which is
+// the same post, however its link is written (Codex 26, 2026-12-31).
+function metThere(w, m, n, sure) {
+  const theirs = Object.keys(n).filter((k) => !w[k] && !m[k])
+  return Object.fromEntries(
+    Object.entries(m).map(([k, r]) => {
+      const at = w[k] || n[k] ? -1 : theirs.findIndex((t) => monthOf(n[t]) === monthOf(r) && (!sure || twinsOf([r.u, n[t].u]).length))
+      if (at < 0) return [k, r]
+      const [t] = theirs.splice(at, 1)
+      return [t, { ...r, id: n[t].id }]
+    }),
+  )
+}
+/**
+ * The changes as this record takes them: a month entered on both sides is known by the id it has there. A draft put back keeps them so,
+ * one still waiting (sure) where the proof is the same too, which is the same medal; with an id of its own that month was two medals
+ * once the other device corrected it (Codex 24, 2026-12-31).
+ */
+export function asPut(record, changes, sure = false) {
+  const { was, mine } = changes._dm ?? {}
+  const sides = [was, mine, record._dm].map((v) => plainReport(v)?.h)
+  if (!Array.isArray(sides[1]) || !sides.every(byId)) return changes
+  const h = Object.values(metThere(...sides.map(byId), sure))
+  return same(h, sides[1]) ? changes : { ...changes, _dm: { was, mine: { ...mine, h } } }
 }
 
 // Mechadendrite Expert's trials (rows with squad): a place's mission (tm), report (ll) and squad (sq) only mean something
@@ -122,6 +203,11 @@ function merge(was, mine, now, path, clashes) {
   // added keeps the count): run by run, field by field (one device's note beside another's link). Else the list goes whole.
   if (path[1] === 'runs' && path.length === 2 && runIds(was) !== null && runIds(was) === runIds(mine) && runIds(was) === runIds(now))
     return Object.values(merge(byPlace(was), byPlace(mine), byPlace(now), path, clashes) ?? {})
+  // the medal history entry by entry (Codex, 2026-12-30: as one list, the other device's new medal was gone)
+  if (path[0] === '_dm' && path[1] === 'h' && path.length === 2 && all.every(byId)) {
+    const out = history(all.map(byId), path, clashes)
+    return out.length || mine !== undefined ? out : undefined
+  }
   // objects go field by field, a missing one like an empty one; a list or a value goes whole
   if (byField(all)) {
     const out = { ...now }
@@ -200,6 +286,12 @@ function undoneFrom(base, mine, sent, now) {
   return base === undefined && !Object.keys(out).length ? base : out // a field taken out may have been the last one
 }
 
+// The Draconis report's history is undone entry by entry, as it is merged: another device's new month keeps none in it.
+function undoneReport(all) {
+  const was = undoneFrom(...all.map(plainReport).map((v) => (Array.isArray(v?.h) ? { ...v, h: byId(v.h) } : v)))
+  return isObject(was?.h) ? { ...was, h: Object.values(was.h) } : was
+}
+
 // A tick beside a time or score belongs to that value: it was undone with it, and not where the record has another value.
 function undoneTicks(was, k, [base, mine, sent, now]) {
   const rows = keysOf(base?.r, sent?.r, now?.r).filter((i) => isScored(k, i))
@@ -222,9 +314,10 @@ function undoneTicks(was, k, [base, mine, sent, now]) {
  */
 export function withUndone(changes, later, record) {
   const out = { ...changes }
+  record = byHand(record)
   for (const [k, { was: sent, mine }] of Object.entries(later ?? {})) {
     const all = [Object.hasOwn(out, k) ? out[k].was : mine, mine, sent, record?.[k]]
-    const was = undoneTicks(undoneFrom(...all), k, all)
+    const was = k === '_dm' ? undoneReport(all) : undoneTicks(undoneFrom(...all), k, all)
     if (!saysSame(was, mine)) out[k] = { was, mine }
   }
   return out
@@ -250,7 +343,8 @@ function weave(all, leaf, k) {
  * waiting draft has the same field, each keeps its place in the row: it stays out of `back`.
  */
 export function settle(base, brought, record, back, waiting) {
-  const changes = changesFrom(brought, record)
+  ;[base, brought, record] = [base, brought, record].map((x) => byHand(x))
+  const changes = differing(brought, record)
   const rest = { ...changes }
   back = back.map((c) => ({ ...c }))
   const put = (to, k, was, mine) => (saysSame(was, mine) ? delete to[k] : (to[k] = { was, mine }))
@@ -323,13 +417,31 @@ function withRuns(k, entry, was, mine, clashes) {
 export function putChanges(record, changes, { byRole = false } = {}) {
   const out = { ...record }
   const clashes = []
+  const hand = byHand(record)
   for (const [k, { was, mine }] of Object.entries(changes)) {
+    if (k === '_dm') continue
     const own = k === '_me' && byRole && mine?.co !== record._me?.co
     const from = own ? { ...was, co: undefined, coSince: undefined } : was
     const to = own ? { ...mine, co: undefined, coSince: undefined } : mine
-    const entry = withRuns(k, confirmAgain(merge(from, to, record[k], [k], clashes), k, [was, mine, record[k]], clashes), was, mine, clashes)
-    if (entry === undefined) delete out[k]
-    else out[k] = entry
+    const now = hand[k] // as the record has it; a medal card as entered by hand
+    const entry = withRuns(k, confirmAgain(merge(from, to, now, [k], clashes), k, [was, mine, now], clashes), was, mine, clashes)
+    const into = MEDAL_CARDS.has(k) ? hand : out
+    // both devices changed the count by hand, to the same number: one medal or two, nobody can say, so it is named (Codex 19, 2026-12-31).
+    // Not where their posts are the same too: that is one change, as anywhere else, and may be this device's own save
+    const n = (v) => v?.n ?? 0
+    if (into === hand && n(mine) === n(now) && n(mine) !== n(was) && !same(mine?.posts, now?.posts)) clashes.push([k, 'n'])
+    if (entry === undefined) delete into[k]
+    else into[k] = entry
   }
-  return { record: out, clashes }
+  if (changes._dm) {
+    const [was, mine, now] = [changes._dm.was, changes._dm.mine, record._dm].map(plainReport)
+    if (mine?.t && !was?.t && now?.t) delete mine.t // the wording each page rolls for a report without one
+    const entry = merge(was, mine, now, ['_dm'], clashes)
+    if (entry === undefined) delete out._dm
+    else if (!same(entry, now)) out._dm = entry // else as it is there, in its own form
+  }
+  const [was, mine] = [changes._dm?.was, changes._dm?.mine].map((v) => plainReport(v)?.h)
+  if (!same(was, mine) || [...MEDAL_CARDS].some((k) => changes[k])) writeMedals(out, hand)
+  // where the history counts them, two counts by hand no longer differ
+  return { record: out, clashes: hasMedal(out._dm?.h) ? clashes.filter(([k, field]) => !(MEDAL_CARDS.has(k) && field === 'n')) : clashes }
 }

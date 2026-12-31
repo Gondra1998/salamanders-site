@@ -904,6 +904,31 @@ describe('Write while the roster is on its way', () => {
     expect([posts(), dialog().props('title')]).toEqual([[], ''])
   })
 
+  // Codex, 2026-12-30: the window stands beside the gate, and showed one member's text on after the page had shut
+  it.each([
+    ['the sign-out', () => useAuth().signOut(), 'signin'],
+    ['another account', () => {
+      getDocketRecord.mockResolvedValueOnce({ record: {}, version: 1, held: [], tracked: [], me: { name: 'Test Brother Two' } })
+      useAuth().member = { id: '222222222222222222', username: 'Test Brother Two' }
+    }, 'ready'],
+    ['a save refused', async () => {
+      putDocketRecord.mockRejectedValueOnce(Object.assign(new Error('no'), { status: 403 }))
+      docket.edit('mors', (x) => (x.pin = true))
+      await docket.flush()
+    }, 'denied'],
+  ])('shuts the post window and drops its text with %s', async (_, act, status) => {
+    HTMLDialogElement.prototype.close = vi.fn()
+    const { roster } = await asked()
+    await roster.answer()
+    expect(dialog().props('texts')).toHaveLength(1)
+    docket.edit('mors', (x) => (x.note = 'a'))
+    await flushPromises()
+    expect(dialog().props('texts')).toHaveLength(1) // an ordinary change leaves it open
+    await act()
+    await flushPromises()
+    expect([docket.status, dialog().props('title'), dialog().props('texts'), dialog().text()]).toEqual([status, '', [], expect.not.stringContaining(BY[K].n)])
+  })
+
   it('opens one dialog for several presses', async () => {
     const { roster } = await asked()
     await card(K).find('[data-at="write"]').trigger('click')

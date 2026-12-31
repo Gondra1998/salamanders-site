@@ -4,7 +4,7 @@
 //
 // Every Discord id is gone: emoji are named and built from the server's emoji map (em), links come from DOCKET_LINKS
 // (lk) and role mentions from DOCKET_ROLES (mentions). `record` is the member's record and IS written to: S(k) makes an
-// empty entry, and runsSync, dmSync and DM change it. Give it a copy unless the change is wanted.
+// empty entry, and runsSync and DM change it. Give it a copy unless the change is wanted.
 /* eslint-disable */
 import { CATS, CLASSES as CL, EVERY_CAT, FOE, MISSIONS as MIS, NAVG, RANK_TIER } from './catalogue.js'
 import { othersIn } from './team.js'
@@ -20,9 +20,14 @@ import {
   catOf,
   createRules,
   mapOf,
+  medalRows,
+  plainMonths,
+  MEDALS,
   MONTHS,
   msOf,
   offRow,
+  OLD_WAVES,
+  oldWaves,
   opTwins,
   postId,
   shownReq,
@@ -1422,20 +1427,8 @@ export function createEngine({ record, emoji = {}, links = {}, roles = {}, dispu
   const DSTATS = DGROUPS.flatMap((g) => g[1])
   // Siege: each run the wave it reached (`w`, a list), a point for every five waves, past 25 too (user, 2026-12-20)
   const wavePts = (w) => Math.floor(w / 5)
-  const OLD_WAVES = [
-    ['s25', 25],
-    ['s20', 20],
-    ['s15', 15],
-    ['s10', 10],
-    ['s5', 5],
-  ] // the counters before: a run each
-  const DMEDALS = [
-    [100, 'Infinitus', em('MoInfinitusDraconis')],
-    [80, 'Aureum', em('MoAuremDraconis')],
-    [60, 'Argentum', em('MoArgentumDraconis')],
-    [40, 'Aes', em('MoAesDraconis')],
-    [20, 'Cuprum', em('MoCuprumDraconis')],
-  ]
+  const dmEmoji = (n) => em('Mo' + (n === 'Aureum' ? 'Aurem' : n) + 'Draconis')
+  const DMEDALS = MEDALS.map(([min, n]) => [min, n, dmEmoji(n)])
   const DT = [
     [
       'Brothers, another month of service beneath the banner of Vulkan has come to an end.',
@@ -1480,11 +1473,13 @@ export function createEngine({ record, emoji = {}, links = {}, roles = {}, dispu
     DSTATS.forEach(([k]) => {
       d.c[k] = Math.max(0, +d.c[k] || 0)
     })
+    // an import may bring a year or points as a number: the same month would else stand twice (Codex, 2026-12-30)
+    if (d.h?.some((r) => !r.id || typeof r.y === 'number' || typeof r.p === 'number')) d.h = plainMonths(d.h)
     if (!Array.isArray(d.w)) d.w = []
-    for (const [k, wave] of OLD_WAVES) {
-      if (!(k in d.c)) continue
-      for (let n = Math.min(+d.c[k] || 0, 99); n > 0; n--) d.w.push(wave)
-      delete d.c[k]
+    // the counters before: a run each
+    if (OLD_WAVES.some(([k]) => k in d.c)) {
+      d.w.push(...oldWaves(d.c))
+      for (const [k] of OLD_WAVES) delete d.c[k]
     }
     if (d.w.some((v) => !(Number.isInteger(v) && v > 0))) d.w = d.w.map((v) => parseInt(v, 10)).filter((v) => v > 0)
     if (d.period !== PERIOD && !DSTATS.some(([k]) => d.c[k] > 0) && !d.w.length) d.period = PERIOD
@@ -1526,22 +1521,8 @@ ${lines.join('\n')}
   }
   // medal history: one row per granted month {y year, mo month, p points as written (may carry a "*"), u link, x note like ⭐}
   const dmMedal = (p) => DMEDALS.find(([min]) => (parseInt(p, 10) || 0) >= min)
-  const dmEmoji = (n) => em('Mo' + (n === 'Aureum' ? 'Aurem' : n) + 'Draconis')
-  const dmRows = () => (DM().h || []).map((r, i) => ({ ...r, i })).sort((a, b) => (+a.y || 0) - (+b.y || 0) || MONTHS.indexOf(a.mo) - MONTHS.indexOf(b.mo))
+  const dmRows = () => medalRows(DM().h)
   const dmPoints = () => (DM().h || []).reduce((t, r) => t + (parseInt(r.p, 10) || 0), 0)
-  // medal cards count from the history, their links are the months' posts
-  function dmSync() {
-    const rows = dmRows()
-    DMEDALS.forEach(([, n]) => {
-      const it = rows.filter((r) => {
-          const m = dmMedal(r.p)
-          return m && m[1] === n
-        }),
-        s = S('dm' + n)
-      s.n = it.length
-      s.cl_n = Object.fromEntries(it.map((r, j) => [j, (r.u || '').trim()]).filter((x) => x[1]))
-    })
-  }
   const dmYears = () => {
     const g = []
     dmRows().forEach((r) => {
@@ -1616,7 +1597,6 @@ ${lines.join('\n')}
     DMEDALS,
     dmRows,
     dmPoints,
-    dmSync,
     dmYears,
     dmTable: fitted(dmTable),
     tok: fitted(tok),

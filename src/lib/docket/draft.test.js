@@ -1,10 +1,146 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { changesFrom, oneSave, placesOf, putChanges, same, withUndone } from './draft.js'
-import { ALL } from './rules.js'
+import { ALL, medalCounts } from './rules.js'
 
 // Invented records only.
 const put = (was, mine, now, options) => putChanges(now, changesFrom(was, mine), options)
+
+// Codex, 2026-12-30: the history is a list and went whole, so a medal of the other device was gone
+describe('the medal history of two devices', () => {
+  const L = (n) => 'https://discord.com/channels/1/2/' + n
+  const row = (mo, p, u = '') => ({ id: mo + ' 2026 0', y: '2026', mo, p, u, x: '' }) // the id the page gives a month without one
+  const [jan, feb, mar] = [row('January', '63', L(1)), row('February', '25', L(2)), row('March', '105', L(3))]
+  const [ARG, CUP, INF] = ['dmArgentum', 'dmCuprum', 'dmInfinitus']
+  const synced = (h) => ({ _dm: { h }, ...medalCounts(h) }) // as bindMedals (rules.js) leaves a record
+  const medalsOf = (r) => Object.fromEntries(Object.keys(medalCounts([])).map((k) => [k, [r[k]?.n || 0, r[k]?.cl_n ?? {}]]))
+  const was = { _dm: { h: [jan] }, [ARG]: { n: 1, cl_n: { 0: L(1) } } }
+
+  it('keeps the months of both, and the medals count them', () => {
+    const mine = { _dm: { h: [jan, feb] }, [ARG]: was[ARG], [CUP]: { n: 1, cl_n: { 0: L(2) } } }
+    const now = { _dm: { h: [jan, mar] }, [ARG]: was[ARG], [INF]: { n: 1, cl_n: { 0: L(3) } } }
+    const got = put(was, mine, now)
+    expect(got.clashes).toEqual([])
+    expect(got.record._dm.h).toEqual([jan, mar, feb])
+    expect([ARG, CUP, INF].map((k) => got.record[k])).toEqual([was[ARG], mine[CUP], now[INF]])
+    // two of one medal, one from each: counted, not the last word of either
+    const [a, b] = [row('April', '30', L(4)), row('February', '25', L(2))]
+    const one = (r) => ({ _dm: { h: [jan, r] }, [ARG]: was[ARG], [CUP]: { n: 1, cl_n: { 0: r.u } } })
+    const two = put(was, one(a), one(b))
+    expect([two.clashes, two.record[CUP]]).toEqual([[], { n: 2, cl_n: { 0: L(2), 1: L(4) } }]) // in the order of the months
+  })
+
+  // Codex 8, 2026-12-30: Jan 100, here 80, there 60: 80 stayed, with an Aureum and an Argentum
+  it('leaves no medal without its month, whatever each side did with two months', () => {
+    const points = [null, '15', '30', '60', '80', '100'] // null: the month is not there
+    const lists = points.flatMap((a) => [null, '25'].map((b) => [a && row('January', a, L(1)), b && row('February', b, L(2))].filter(Boolean)))
+    for (const [was, mine, now] of lists.flatMap((a) => lists.flatMap((b) => lists.map((c) => [a, b, c])))) {
+      const { record } = put(synced(was), synced(mine), synced(now))
+      const h = record._dm?.h ?? []
+      expect(medalsOf(record), JSON.stringify([was, mine, now])).toEqual(medalsOf(synced(h)))
+      // nothing that only the other side did is taken back
+      for (const mo of ['January', 'February']) {
+        const [w, m, n, got] = [was, mine, now, h].map((l) => l.find((r) => r.mo === mo)?.p)
+        expect(got, JSON.stringify([mo, was, mine, now])).toBe(w === m ? n : m)
+      }
+    }
+  })
+
+  // Codex 9: what the page fills in or turns into text (engine DM) was put over what the other device had
+  it('takes what the page fills in for no change: an imported number, a counter at 0, no waves yet', () => {
+    const number = { ...jan, y: 2026, p: 100 }
+    const h = { _dm: { h: [number], c: { wn: '2' } } }
+    const mine = { _dm: { h: [{ ...jan, p: '100' }], c: { wn: 2, ops: 1, ew: 0 }, w: [] } }
+    const now = { _dm: { h: [{ ...jan, p: '60' }], c: { wn: 5, ew: 3 }, w: [32] } }
+    expect(put(h, mine, now)).toEqual({ record: { _dm: { h: [{ ...jan, p: '60' }], c: { wn: 5, ew: 3, ops: 1 }, w: [32] } }, clashes: [] })
+    // nothing but that: the record there stays as it is, its numbers too, so no draft waits for a decision
+    expect(put(h, { _dm: { ...mine._dm, c: { wn: 2, ew: 0 } } }, h)).toEqual({ record: h, clashes: [] })
+    // a counter set back to 0 is a change
+    expect(put({ _dm: { c: { ew: 3 } } }, { _dm: { c: { ew: 0 } } }, { _dm: { c: { ew: 3, ops: 2 } } }).record._dm.c).toEqual({ ops: 2 })
+  })
+
+  it('takes back a month undone since a save without an answer, though another device added one', () => {
+    const [base, sent] = [synced([jan]), synced([jan, feb])]
+    const there = synced([jan, feb, mar])
+    const got = putChanges(there, withUndone(changesFrom(base, base), changesFrom(sent, base), there))
+    expect([got.record._dm.h, medalsOf(got.record)]).toEqual([[jan, mar], medalsOf(synced([jan, mar]))])
+  })
+
+  it('takes a month field by field, one taken out or entered on both sides whole, and names what it replaces', () => {
+    const [noted, dearer] = [{ ...jan, x: 'note' }, { ...jan, p: '80' }]
+    const h = (a, b, c) => { const { record, clashes } = put({ _dm: { h: a } }, { _dm: { h: b } }, { _dm: { h: c } }); return [record._dm.h, clashes] }
+    expect(h([jan], [noted], [dearer])).toEqual([[{ ...jan, x: 'note', p: '80' }], []])
+    expect(h([jan], [], [jan, mar])).toEqual([[mar], []])
+    expect(h([jan], [], [dearer])).toEqual([[], [['_dm', 'h', expect.any(String)]]])
+    expect(h([jan], [dearer], [])).toEqual([[dearer], [['_dm', 'h', expect.any(String)]]])
+    expect(h([], [feb], [{ ...feb, p: '90' }, mar])).toEqual([[feb, mar], [['_dm', 'h', expect.any(String)]]])
+    const again = { ...jan, id: 'again' }
+    expect(h([jan], [jan, again], [jan, mar])).toEqual([[jan, mar, again], []]) // a month entered twice here stays twice, the page names it
+    expect(h([{ ...jan, y: 2026 }], [{ ...jan, y: 2026 }, feb], [jan])).toEqual([[jan, feb], []]) // a year imported as a number is that year
+  })
+
+  // Codex 21 and 22, 2026-12-31: an entry is known by its id, so a month corrected is no month taken out and another entered
+  it('knows an entry whose month was corrected, and lets no two of them meet in one month unsaid', () => {
+    const h = (a, b, c) => { const { record, clashes } = put({ _dm: { h: a } }, { _dm: { h: b } }, { _dm: { h: c } }); return [record._dm.h, clashes.length] }
+    const at = (r, mo, y = '2026') => ({ ...r, mo, y })
+    expect(h([jan], [at(jan, 'May')], [{ ...jan, p: '80' }])).toEqual([[{ ...at(jan, 'May'), p: '80' }], 0]) // the month here, the points there
+    expect(h([jan], [at(jan, 'May')], [at(jan, 'January', '2025')])).toEqual([[at(jan, 'May')], 1]) // a month and a year are one date
+    expect(h([jan], [at(jan, 'May')], [{ ...at(jan, 'January', '2025'), u: L(9) }])).toEqual([[{ ...at(jan, 'May'), u: L(9) }], 1]) // its proof stays
+    expect(h([jan], [at(jan, 'May')], [at(jan, 'May')])).toEqual([[at(jan, 'May')], 0])
+    // both in February: the entry as it is here, whoever moved it, and only where a side did not have both there itself
+    expect(h([jan], [at(jan, 'February')], [jan, feb])).toEqual([[at(jan, 'February')], 1])
+    expect(h([jan], [jan, feb], [at(jan, 'February')])).toEqual([[jan, feb], 1])
+    expect(h([jan, mar], [at(jan, 'February'), mar], [jan, at(mar, 'February')])).toEqual([[at(jan, 'February'), mar], 1])
+    expect(h([jan, mar], [at(jan, 'March'), mar], [jan, { ...mar, p: '20' }])).toEqual([[at(jan, 'March'), { ...mar, p: '20' }], 0])
+    // granted on both, each with an id of its own: one medal, named only where they differ
+    const [one, two] = ['a', 'b'].map((id) => ({ ...feb, id }))
+    expect(h([jan], [jan, one], [jan, two])).toEqual([[jan, two], 0])
+    expect(h([jan], [jan, one], [jan, { ...two, p: '90' }])).toEqual([[jan, two], 1])
+    // digits alone, as an id by chance is: the order stays
+    expect(h([], [{ ...mar, id: '7' }], [jan, { ...feb, id: '12345678' }])[0].map((r) => r.mo)).toEqual(['January', 'February', 'March'])
+  })
+
+  it('leaves every proof at its own entry and doubles no month, whatever both sides did, and says what it replaces', () => {
+    const MO = ['January', 'February', 'March']
+    const at = fc.nat(3)
+    const act = fc.oneof(
+      fc.tuple(fc.constant('mo'), at, fc.constantFrom(...MO)),
+      fc.tuple(fc.constant('p'), at, fc.constantFrom('25', '80')),
+      fc.tuple(fc.constant('u'), at, fc.nat(1)),
+      fc.tuple(fc.constant('out'), at, fc.constant(0)),
+      fc.tuple(fc.constant('add'), fc.nat(9), fc.constantFrom(...MO)),
+    )
+    const acts = fc.array(act, { maxLength: 4 })
+    // x says whose entry it is, and its proofs begin with that
+    const doing = (h, list, side) => list.reduce((l, [what, i, v], n) => {
+      if (what === 'add') return [...l, { id: side + n, y: '2026', mo: v, p: '60', u: '', x: side + n + '-' }]
+      const j = i % (l.length || 1)
+      return what === 'out' ? l.filter((_, k) => k !== j) : l.map((r, k) => (k === j ? { ...r, [what]: what === 'u' ? r.x + side + v : v } : r))
+    }, h)
+    const times = (h, mo) => h.filter((r) => r.mo === mo).length
+    const by = (h) => Object.fromEntries(h.map((r) => [r.id, r]))
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(...MO), { maxLength: 3 }), acts, acts, (from, a, b) => {
+        const was = from.map((mo, i) => ({ id: 'w' + i, y: '2026', mo, p: '40', u: '', x: 'w' + i + '-' }))
+        const [mine, now] = [doing(was, a, 'm'), doing(was, b, 'n')]
+        const { record, clashes } = put({ _dm: { h: was } }, { _dm: { h: mine } }, { _dm: { h: now } })
+        const got = record._dm?.h ?? []
+        for (const r of got) expect(r.u.startsWith(r.u && r.x)).toBe(true)
+        expect(new Set(got.map((r) => r.id)).size).toBe(got.length)
+        for (const mo of MO) expect(times(got, mo)).toBeLessThanOrEqual(Math.max(times(mine, mo), times(now, mo)))
+        // what only one side did is there, unless the page names the history; what was done here is there in any case
+        const [w, m, n, g] = [was, mine, now, got].map(by)
+        for (const id of new Set([...Object.keys(w), ...Object.keys(m), ...Object.keys(n)])) for (const f of ['mo', 'p', 'u']) {
+          const [x, y, z, r] = [w, m, n, g].map((v) => v[id]?.[f])
+          if (x !== y && w[id]) expect(r).toBe(y)
+          else if (x === y && !clashes.length) expect(r).toBe(z)
+        }
+        for (const r of mine) if (!w[r.id]) expect(got.map(({ mo, p, u, x }) => [mo, p, u, x])).toContainEqual([r.mo, r.p, r.u, r.x])
+      }),
+      { numRuns: 3000 },
+    )
+  })
+})
 
 // base: the record before a save; sent: that save, without an answer; mine: the record now; there: the server's.
 describe('what was undone since a save without an answer', () => {

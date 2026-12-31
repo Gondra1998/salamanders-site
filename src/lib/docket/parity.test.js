@@ -14,7 +14,7 @@ import { reactive } from 'vue'
 import { CATS, CLASSES, FOE, MISSIONS, RANK_TIER } from './catalogue'
 import { contestOf, contestPost } from './contest'
 import { createEngine } from './engine'
-import { ALL, autoRow, BY, createRules, offRow, TOTALUM } from './rules'
+import { ALL, autoRow, bindMedals, BY, createRules, offRow, TOTALUM } from './rules'
 
 const RUNS = Number(process.env.DOCKET_PARITY_RUNS) || 60
 const SEED = 20261214
@@ -529,10 +529,10 @@ it('reads what it has just written itself, with the same engine', () => {
   const medals = () => [rules.done(BY.dmCuprum), rules.done(BY.dmInfinitus), rules.rOn(BY.rkLieutenant, BY.rkLieutenant.req.findIndex((x) => x.dm))]
   expect(now(medals)).toEqual([false, false, false])
   record._dm.h = [{ y: '2026', mo: 'January', p: '25', u: LINK }]
-  engine.dmSync()
+  bindMedals(record)
   expect(now(medals)).toEqual([true, false, true])
   record._dm.h = [{ y: '2026', mo: 'June', p: '100', u: LINK }]
-  engine.dmSync()
+  bindMedals(record)
   expect(now(medals)).toEqual([false, true, false])
 })
 
